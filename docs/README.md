@@ -1,4 +1,4 @@
-![i2scim.io](github-logo-i2scim.png)
+<img src="i2scim-mascot.png" alt="i2scim.io" height="100">
 
 # What is **i2scim**?
 
