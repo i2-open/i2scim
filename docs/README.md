@@ -22,8 +22,36 @@ adapted to act as a gateway to internal proprietary identity APIs by implementin
 
 ## Recent Updates
 
-The published image is `independentid/i2scim-universal:<version>` (also tagged `latest`),
+The published image is `independentid/i2scim-universal:0.10.9` (also tagged `latest`),
 built for `linux/amd64` and `linux/arm64`.
+
+### Release 0.10.9
+
+A security release. No configuration or API changes; upgrading from 0.10.8 is a drop-in image swap.
+All deployments should upgrade.
+
+* **Security:** corrected password validation for internal users (users stored in SCIM). After
+  the credentials are received, the server validates the password against the user's record
+  with a SCIM filter comparison (`password eq <value>`). That comparison was built by passing
+  the value to the filter parser without quotes. It is now built directly, so the whole
+  password is always one value. Processing of the HTTP Basic `Authorization` header itself is
+  unchanged, as is the filter parser used for SCIM search requests.
+* **Security:** the image is rebuilt on a refreshed Chainguard JRE base, which clears the 3 High
+  and 1 Low vulnerabilities reported against the 0.10.8 image. All were in the base OS glibc
+  packages (CVE-2026-136270, CVE-2026-146837, CVE-2026-146838 and CVE-2026-145112). The image
+  runs on OpenJDK 27.0.1.1.
+* **Platform:** upgraded to Quarkus 3.40.2.1, a maintenance update of 3.40.2.
+
+Behavior changes in 0.10.9:
+
+* **Roles at Basic login.** An internal user whose SCIM record has a `roles` value can now
+  authenticate with HTTP Basic, and the `value` of each role is applied to the session as
+  described in [Access Control](AccessControl.md). In earlier releases such a login failed with
+  a server error, so stored roles never took effect over Basic. Before upgrading, review which
+  users hold `roles` values and which ACIs name those roles.
+* **Less output on the authentication path.** The server no longer echoes request details to
+  standard output while authenticating. Review the retention of container logs captured from
+  earlier releases.
 
 ### Release 0.10.8
 

@@ -20,10 +20,12 @@ import com.independentid.scim.backend.BackendException;
 import com.independentid.scim.backend.BackendHandler;
 import com.independentid.scim.core.ConfigMgr;
 import com.independentid.scim.core.err.ScimException;
+import com.independentid.scim.protocol.AttributeFilter;
 import com.independentid.scim.protocol.Filter;
 import com.independentid.scim.protocol.ListResponse;
 import com.independentid.scim.protocol.RequestCtx;
 import com.independentid.scim.protocol.ScimResponse;
+import com.independentid.scim.resource.ComplexValue;
 import com.independentid.scim.resource.MultiValue;
 import com.independentid.scim.resource.ScimResource;
 import com.independentid.scim.resource.StringValue;
@@ -145,7 +147,12 @@ public class ScimBasicIdentityProvider implements IdentityProvider<UsernamePassw
                 // Since username is unique, there should only be one entry.
                 ScimResource resource = entries.next();
 
-                Filter pfilt = Filter.parseFilter("password eq "+pwd,null,ctx);
+                // A match needs a supplied password and a stored one.
+                if (pwd.isEmpty() || resource.getValue(resource.getAttribute("password", ctx)) == null)
+                    return Uni.createFrom().failure(new AuthenticationFailedException());
+
+                // Compare the supplied password with the stored value.
+                Filter pfilt = new AttributeFilter("password", AttributeFilter.FILTEROP_EQ, pwd, ctx);
                 if (!pfilt.isMatch(resource))
                     return Uni.createFrom().failure(new AuthenticationFailedException());
 
@@ -166,8 +173,10 @@ public class ScimBasicIdentityProvider implements IdentityProvider<UsernamePassw
                 if (val instanceof MultiValue) {
                     Collection<Value> vals = ((MultiValue) val).values();
                     for (Value aval : vals) {
-                        StringValue sval = (StringValue) aval;
-                        builder.addRole(sval.toString());
+                        // roles is complex in the core schema: the role name is its "value" sub-attribute
+                        Value roleName = aval instanceof ComplexValue ? ((ComplexValue) aval).getValue("value") : aval;
+                        if (roleName instanceof StringValue)
+                            builder.addRole(roleName.toString());
                     }
 
                 } else {

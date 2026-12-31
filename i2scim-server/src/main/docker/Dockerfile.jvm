@@ -83,8 +83,8 @@
 # Chainguard JRE pinned by digest for reproducible builds (the tag is kept for readability).
 # Refresh on each release cycle: `docker buildx imagetools inspect cgr.dev/chainguard/jre:latest`
 # and replace the digest below with the index "Digest:" line (see docs/publishing.md).
-# Resolved 2026-12-03 (OpenJDK 27.0.1.1, openjdk-27 27.0.1.1-r2).
-FROM cgr.dev/chainguard/jre:latest@sha256:b226077150680f9a21fda14bd07c15f9a080cd169ee49ad2290b118fd7fa841d
+# Resolved 2026-12-30 (OpenJDK 27.0.1.1, openjdk-27 27.0.1.1-r3).
+FROM cgr.dev/chainguard/jre:latest@sha256:7f59bf6e6fb86c86aa48637ccbcbb8a5d4ddc5859036ff60bc476ad38788c64a
 ENV LANGUAGE='en_US:en'
 
 ARG GIT_COMMIT
