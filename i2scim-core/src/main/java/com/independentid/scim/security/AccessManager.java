@@ -25,6 +25,7 @@ import com.independentid.scim.core.err.UnauthorizedException;
 import com.independentid.scim.op.*;
 import com.independentid.scim.protocol.Filter;
 import com.independentid.scim.protocol.RequestCtx;
+import com.independentid.scim.protocol.ScimParams;
 import com.independentid.scim.protocol.ScimResponse;
 import com.independentid.scim.schema.SchemaManager;
 import com.independentid.scim.serializer.JsonUtil;
@@ -256,6 +257,8 @@ public class AccessManager {
         if (set == null)
             return false; // path is not permitted
         ctx.setAciSet(set);
+        if (ScimParams.PATH_BULK.equals("/" + ctx.getResourceContainer()))
+            ctx.setBulkAccess(identity, this::getAcisByPath);
 
         return true;
     }
@@ -355,8 +358,8 @@ public class AccessManager {
     }
 
     /**
-     * Fails closed when an operation reaches an access check without an evaluated ACI set (e.g. a Bulk sub-operation,
-     * whose request context is not populated by the security filter).
+     * Fails closed when an operation reaches an access check without an evaluated ACI set (e.g. a Bulk sub-operation
+     * when no security filter supplied rules for the request).
      * @return true if the operation was denied.
      */
     private static boolean denyWithoutAcis(Operation op, AciSet set) {

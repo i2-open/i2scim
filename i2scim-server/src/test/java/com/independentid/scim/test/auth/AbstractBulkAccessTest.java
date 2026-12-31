@@ -1,0 +1,142 @@
+/*
+ * Copyright 2026.  Independent Identity Incorporated
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.independentid.scim.test.auth;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import org.apache.hc.core5.http.HttpStatus;
+import org.junit.jupiter.api.MethodOrderer;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.TestMethodOrder;
+
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+/**
+ * Bulk requests (RFC 7644 Section 3.7) under the access rules of {@code aciBulkAccessTest.json}. Subclasses bind a
+ * backend through their {@code @TestProfile}.
+ */
+@TestMethodOrder(MethodOrderer.MethodName.class)
+public abstract class AbstractBulkAccessTest extends AccessTestSupport {
+
+    static final String BULK_SCHEMA = "urn:ietf:params:scim:api:messages:2.0:BulkRequest";
+    static final String EMMA_PWD = "SuperSecret-123";
+    static final String EDGAR_PWD = "SuperSecret-456";
+
+    /** A bulk create of a user; extra is further JSON members for the user, or an empty string. */
+    static String createUserOp(String bulkId, String userName, String extra) {
+        return "{\"method\":\"POST\",\"path\":\"/Users\",\"bulkId\":\"" + bulkId + "\",\"data\":{\"schemas\":[\""
+                + USER_SCHEMA + "\"],\"userName\":\"" + userName + "\"" + (extra.isEmpty() ? "" : "," + extra) + "}}";
+    }
+
+    /** Sends a bulk request, asserts 200 for the request as a whole and returns the result entries. */
+    JsonNode bulk(String authHeader, String... operations) throws Exception {
+        Result res = post(url("/Bulk"), authHeader,
+                "{\"schemas\":[\"" + BULK_SCHEMA + "\"],\"Operations\":[" + String.join(",", operations) + "]}");
+        assertThat(res.status).as("bulk request").isEqualTo(HttpStatus.SC_OK);
+        return res.body.path("Operations");
+    }
+
+    /** The enroller of the access rules: may add users with userName, displayName, name and emails, and no more. */
+    static String emma() {
+        return basic("emma", EMMA_PWD);
+    }
+
+    /** The editor of the access rules: may add, change and remove users, with the same attributes as the enroller. */
+    static String edgar() {
+        return basic("edgar", EDGAR_PWD);
+    }
+
+    /** A bulk operation on the resource at a url; data is its JSON value, or null for none. */
+    String changeOp(String method, String resourceUrl, String data) {
+        String path = resourceUrl.substring(resourceUrl.indexOf("/Users/"));
+        return "{\"method\":\"" + method + "\",\"path\":\"" + path + "\"" + (data == null ? "" : ",\"data\":" + data) + "}";
+    }
+
+    /** The users stored under a user name, read as root. */
+    JsonNode findUser(String userName) throws Exception {
+        return readAsRoot(url("/Users?filter="
+                + URLEncoder.encode("userName eq \"" + userName + "\"", StandardCharsets.UTF_8)));
+    }
+
+    @Test
+    public void a_init() throws Exception {
+        testUtils.resetProvider(true);
+
+        createUser("\"userName\":\"emma\",\"password\":\"" + EMMA_PWD + "\",\"roles\":[{\"value\":\"enroller\"}]");
+        createUser("\"userName\":\"edgar\",\"password\":\"" + EDGAR_PWD + "\",\"roles\":[{\"value\":\"editor\"}]");
+    }
+
+    @Test
+    public void b_rootCreatesUser() throws Exception {
+        JsonNode ops = bulk(root(), createUserOp("r1", "rootmade", "\"displayName\":\"Root Made\""));
+
+        assertThat(ops.size()).as("one entry").isEqualTo(1);
+        assertThat(ops.get(0).path("bulkId").asText()).isEqualTo("r1");
+        assertThat(ops.get(0).path("status").asText()).as("create status").isEqualTo("201");
+        JsonNode found = findUser("rootmade");
+        assertThat(found.path("totalResults").asInt()).as("user is stored").isEqualTo(1);
+        assertThat(found.path("Resources").get(0).path("displayName").asText()).isEqualTo("Root Made");
+    }
+
+    @Test
+    public void c_limitedActorCreatesUser() throws Exception {
+        JsonNode ops = bulk(emma(), createUserOp("e1", "emmamade", "\"displayName\":\"Emma Made\""));
+
+        assertThat(ops.size()).as("one entry").isEqualTo(1);
+        assertThat(ops.get(0).path("status").asText()).as("create status").isEqualTo("201");
+        JsonNode found = findUser("emmamade");
+        assertThat(found.path("totalResults").asInt()).as("user is stored").isEqualTo(1);
+        assertThat(found.path("Resources").get(0).path("displayName").asText()).isEqualTo("Emma Made");
+    }
+
+    @Test
+    public void d_editorChangesAndDeletes() throws Exception {
+        String putUrl = createUser("\"userName\":\"puttarget\",\"displayName\":\"Before Put\"");
+        String patchUrl = createUser("\"userName\":\"patchtarget\",\"displayName\":\"Before Patch\"");
+        String deleteUrl = createUser("\"userName\":\"deletetarget\"");
+
+        JsonNode ops = bulk(edgar(),
+                changeOp("PUT", putUrl, "{\"schemas\":[\"" + USER_SCHEMA
+                        + "\"],\"userName\":\"puttarget\",\"displayName\":\"After Put\"}"),
+                changeOp("PATCH", patchUrl, "{\"schemas\":[\"" + PATCH_SCHEMA + "\"],"
+                        + "\"Operations\":[{\"op\":\"replace\",\"path\":\"displayName\",\"value\":\"After Patch\"}]}"),
+                changeOp("DELETE", deleteUrl, null));
+
+        assertThat(ops.size()).as("three entries").isEqualTo(3);
+        assertThat(ops.get(0).path("status").asText()).as("put status").isEqualTo("200");
+        assertThat(ops.get(1).path("status").asText()).as("patch status").isEqualTo("200");
+        assertThat(ops.get(2).path("status").asText()).as("delete status").isEqualTo("204");
+        assertThat(readAsRoot(putUrl).path("displayName").asText()).isEqualTo("After Put");
+        assertThat(readAsRoot(patchUrl).path("displayName").asText()).isEqualTo("After Patch");
+        assertThat(get(deleteUrl, root()).status).as("deleted user").isEqualTo(HttpStatus.SC_NOT_FOUND);
+    }
+
+    @Test
+    public void e_malformedOperationKeepsItsOwnError() throws Exception {
+        JsonNode ops = bulk(emma(),
+                "{\"method\":\"POST\",\"path\":\"/Users\",\"bulkId\":\"nodata\"}",
+                createUserOp("good", "besidebad", ""));
+
+        assertThat(ops.size()).as("two entries").isEqualTo(2);
+        assertThat(ops.get(0).path("bulkId").asText()).isEqualTo("nodata");
+        assertThat(ops.get(0).path("status").asText()).as("malformed status").isEqualTo("400");
+        assertThat(ops.get(1).path("bulkId").asText()).isEqualTo("good");
+        assertThat(ops.get(1).path("status").asText()).as("create status").isEqualTo("201");
+        assertThat(findUser("besidebad").path("totalResults").asInt()).as("user is stored").isEqualTo(1);
+    }
+}

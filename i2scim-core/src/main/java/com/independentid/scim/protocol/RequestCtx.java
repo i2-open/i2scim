@@ -31,6 +31,7 @@ import com.independentid.scim.security.AciSet;
 import com.independentid.scim.security.ScimBasicIdentityProvider;
 import com.independentid.scim.serializer.JsonUtil;
 import io.quarkus.security.identity.SecurityIdentity;
+import io.quarkus.security.runtime.QuarkusSecurityIdentity;
 import io.smallrye.jwt.auth.principal.JWTCallerPrincipal;
 import jakarta.servlet.ServletContext;
 import jakarta.servlet.http.HttpServletRequest;
@@ -47,6 +48,7 @@ import java.text.ParseException;
 import java.text.SimpleDateFormat;
 import java.time.Instant;
 import java.util.*;
+import java.util.function.Function;
 
 import static com.independentid.scim.security.AccessControl.Rights;
 
@@ -132,6 +134,13 @@ public class RequestCtx {
     private Principal principal = null;
     private ArrayList<String> secRoles = null;
     private AciSet acis = null;
+
+    // Set on the context of a Bulk request: its caller, and the access rules for the context of one of its operations.
+    private SecurityIdentity bulkCaller = null;
+    private Function<RequestCtx, AciSet> bulkAcis = null;
+
+    // Set on the context of an operation in a Bulk request: whether the Bulk request came without credentials.
+    private Boolean bulkAnonymous = null;
 
     boolean isMe = false;
 
@@ -1123,7 +1132,43 @@ public class RequestCtx {
         return node.toPrettyString();
     }
 
+    /**
+     * Used by a security filter on the context of a Bulk request. The operations run on a pool thread, where the
+     * injected identity can't be read, so a copy of the caller is kept here.
+     * @param caller   The identity making the request.
+     * @param bulkAcis Supplies the access rules that apply to an operation of the request, given its own context.
+     */
+    public void setBulkAccess(SecurityIdentity caller, Function<RequestCtx, AciSet> bulkAcis) {
+        this.bulkCaller = QuarkusSecurityIdentity.builder(caller).build();
+        this.bulkAcis = bulkAcis;
+    }
+
+    /**
+     * Gives an operation of a Bulk request the caller of that request, the right its method needs and the access rules
+     * for its own path. When no security filter supplied rules for the request, the operation is left with none.
+     * @param bulkCtx The context of the Bulk request.
+     */
+    public void initFromBulk(RequestCtx bulkCtx) {
+        if (bulkCtx.bulkCaller != null)
+            setSecSubject(bulkCtx.bulkCaller);
+        this.bulkAnonymous = bulkCtx.isAnonymous();
+        switch (this.bulkMethod) {
+            case Operation.Bulk_Method_POST:
+                this.right = Rights.add;
+                break;
+            case Operation.Bulk_Method_DELETE:
+                this.right = Rights.delete;
+                break;
+            default:
+                this.right = Rights.modify;
+        }
+        if (bulkCtx.bulkAcis != null)
+            this.acis = bulkCtx.bulkAcis.apply(this);
+    }
+
     public boolean isAnonymous() {
+        if (this.bulkAnonymous != null)
+            return this.bulkAnonymous;
         if (this.req == null)
             return true;
         return this.req.getHeader(HttpHeaders.AUTHORIZATION) == null;

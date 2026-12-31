@@ -216,6 +216,16 @@ public class BulkOps extends Operation implements IBulkIdResolver {
 	}
 
 	/**
+	 * Gives each operation the caller of this request and the access rules that apply to it.
+	 */
+	public void initAccess() {
+		for (Operation op : this.ops) {
+			if (op.getRequestCtx() != null) // null when the operation could not be parsed
+				op.getRequestCtx().initFromBulk(getRequestCtx());
+		}
+	}
+
+	/**
 	 * This routine checks if b depends on a. The assumption is that a already
 	 * depends on b
 	 * 
