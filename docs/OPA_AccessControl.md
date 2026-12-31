@@ -11,7 +11,7 @@ policy enforcement across the stack. OPA provides a high-level declarative langu
 When integrated with i2scim, i2scim will ask the configured OPA Agent server whether a request is authorized and 
 what ACI policy to apply. OPA will execute the Rego policy script [i2scim.authz](/opa/policy/i2scim-authz.rego) and return two values: 
 `allow` and 
-`rules`. Allow is a simple boolean that if not true, i2scim returns an unauthorized error. If `true`, the `rules` 
+`rules`. Allow is a simple boolean that if not true, i2scim refuses the request with status 403 (or 401 if the request is anonymous). If OPA can't be reached, or answers with an error status or an empty result, i2scim returns status 500. If `true`, the `rules` 
 variable
 is parsed and interpreted as a normal i2scim [access control ACI](AccessControl.md). The reason why rego must return a 
 rule to i2scim, is that i2scim must still determine what attributes in a request are modifiable and/or returable per the 
@@ -43,7 +43,6 @@ Content-Type: application/json
       "remotePort" : 58967,
       "isSecure" : false,
       "headers" : {
-        "Authorization" : "Bearer eyJ0eXAiOiJKV1QiLCJhbGciOiJSUzI1NiJ9.eyJpc3MiOiJ0ZXN0Lmkyc2NpbS5pbyIsImF1ZCI6ImF1ZC50ZXN0Lmkyc2NpbS5pbyIsInN1YiI6ImFkbWluIiwidXNlcm5hbWUiOiJhZG1pbiIsImNsaWVudGlkIjoidGVzdC5jbGllbnQuaTJzY2ltLmlvIiwic2NvcGUiOiJmdWxsIG1hbmFnZXIiLCJpYXQiOjE2MzU2MjE4MjIsImV4cCI6MTYzNTYyNTQyMiwianRpIjoiNTE0MDY4OWYtNTk3OC00N2M2LWE1ZTEtN2NmNGQwNTA1ZDIwIn0.SGS1wUKi9fxFsMldwR9lB_z6qqZIU6wXgBC667j6spn83WrOua4YvarUrWAfIbkCRVqYi98P6aAY_YPB8Rhfud4Glc56MgPt9ptR9iK_eZL_cKVJPQsdxGG54S5SjvIEnMz-StIR0fwoctjMJ37adwxktvVjLIK5C_svMBLkw7HyMQVBL3Ea9Gs_uTv0_hu7vGbxUSbUtirPsjamNXyDlDF2mEZHy-ZXpLdavqzV_xFqyASb4lT2PhrbtdWUdBmORG8HHR1O97n_4JuPX8yU4yj3y0izru7W7SY9pkWNSOnVniCxCMTLnCUepkX-S01UprchTo9jMwDnPXjg5CPHmw",
         "Content-type" : "application/scim+json",
         "Connection" : "Keep-Alive",
         "User-Agent" : "Apache-HttpClient/4.5.13 (Java/11.0.7)",
@@ -56,8 +55,7 @@ Content-Type: application/json
       "sub" : "admin",
       "iss" : "test.i2scim.io",
       "aud" : [ "aud.test.i2scim.io" ],
-      "roles" : [ "manager", "root", "bearer", "full" ],
-      "token" : "eyJ0eXAiOiJKV1QiLCJhbGciOiJSUzI1NiJ9.eyJpc3MiOiJ0ZXN0Lmkyc2NpbS5pbyIsImF1ZCI6ImF1ZC50ZXN0Lmkyc2NpbS5pbyIsInN1YiI6ImFkbWluIiwidXNlcm5hbWUiOiJhZG1pbiIsImNsaWVudGlkIjoidGVzdC5jbGllbnQuaTJzY2ltLmlvIiwic2NvcGUiOiJmdWxsIG1hbmFnZXIiLCJpYXQiOjE2MzU2MjE4MjIsImV4cCI6MTYzNTYyNTQyMiwianRpIjoiNTE0MDY4OWYtNTk3OC00N2M2LWE1ZTEtN2NmNGQwNTA1ZDIwIn0.SGS1wUKi9fxFsMldwR9lB_z6qqZIU6wXgBC667j6spn83WrOua4YvarUrWAfIbkCRVqYi98P6aAY_YPB8Rhfud4Glc56MgPt9ptR9iK_eZL_cKVJPQsdxGG54S5SjvIEnMz-StIR0fwoctjMJ37adwxktvVjLIK5C_svMBLkw7HyMQVBL3Ea9Gs_uTv0_hu7vGbxUSbUtirPsjamNXyDlDF2mEZHy-ZXpLdavqzV_xFqyASb4lT2PhrbtdWUdBmORG8HHR1O97n_4JuPX8yU4yj3y0izru7W7SY9pkWNSOnVniCxCMTLnCUepkX-S01UprchTo9jMwDnPXjg5CPHmw"
+      "roles" : [ "manager", "root", "bearer", "full" ]
     },
     "path" : "/ServiceProviderConfig",
     "container" : "ServiceProviderConfig",
@@ -110,7 +108,8 @@ To enable OPA Policy Agent Integration in an i2scim deployment, set the followin
 ### OPA Input Provided by i2scim
 
 When OPA is called, i2scim constructs a JSON document with the following attributes:
-* `http` - A JSON object containing HTTP request components including: method, uri, remotePort, isSecure, headers.
+* `http` - A JSON object containing HTTP request components including: method, uri, remotePort, isSecure, headers. The 
+  `Authorization` header is not included, and neither is the raw token.
 * `auth` - A JSON object containing the parsed authorization. 4 types are supported:  NONE, BASIC, JWT, other.
   * type `NONE` indicates an Anonymous request (no authorization header)
   * type `BASIC` indicates Basic Authorization was validated (using the encoded username and password). In Basic, the 
@@ -122,7 +121,6 @@ When OPA is called, i2scim constructs a JSON document with the following attribu
     * `iss` - The entity that issued the token
     * `aud` - A multivalued list of audience values (who the token is to be accepted by)
     * `roles` - The roles discovered in the token including "bearer" which indicates the authentication mode
-    * `token` - The raw JWT token which can be parsed by OPA (e.g. to extract other claims)
 * `path` - The original request path submitted to the server
 * `container` - If provided, the top-level container (e.g. Users, Groups)
 * `id` - The rosource identifier if provided.
@@ -150,7 +148,8 @@ request itself.
   is anonymous) in its own entry of the Bulk response, and the other operations are still processed. If the refused 
   operations alone reach the error limit (`failOnErrors`, or the server's `scim.bulk.max.errors`), no operation is run 
   and only the refused operations are reported. 
-* If OPA can't be reached, or gives an empty answer, for any of the operations, the Bulk request returns status 500 and 
+* An anonymous Bulk request with no allowed operation is refused as a whole with status 401.
+* If OPA can't be reached, or answers with an error status or an empty result, for any of the operations, the Bulk request returns status 500 and 
   no operation is run.
 * OPA is not called for an operation that is malformed, which has its own error in the response, nor for a Bulk request 
   with more operations than `scim.bulk.max.ops`, which is refused as a whole.

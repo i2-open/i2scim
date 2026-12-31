@@ -22,8 +22,89 @@ adapted to act as a gateway to internal proprietary identity APIs by implementin
 
 ## Recent Updates
 
-The published image is `independentid/i2scim-universal:0.10.9` (also tagged `latest`),
+The published image is `independentid/i2scim-universal:0.11.0` (also tagged `latest`),
 built for `linux/amd64` and `linux/arm64`.
+
+### Release 0.11.0
+
+A hardening release. It tightens how access rules, credentials and events are handled, and
+makes Bulk requests available when security is enabled. No configuration property is renamed or
+removed, but responses change in several places. Review the list below before upgrading.
+
+Behavior changes in 0.11.0:
+
+Access rules
+
+* **Create.** Only the attributes the matching `add` rule lists in `targetAttrs` are stored, on
+  both backends. This includes `password`: list it if clients set one at creation.
+* **Replace (PUT).** Attributes the actor may not modify keep their stored values and the request
+  succeeds. Events report only what was changed.
+* **PATCH.** An operation without a `path` applies the attributes the actor may modify and ignores
+  the others. An operation whose `path` leads to an attribute the actor may not modify refuses the
+  whole request with 403. An actor allowed to modify a complex attribute may now patch its
+  sub-attributes by path.
+* **Read-only attributes.** Values sent by a client for read-only attributes (for example `id`,
+  `meta` and `groups`) are ignored on create and on a PATCH without a `path`. A PATCH `path` that
+  names one returns 400 with `scimType` `mutability`.
+  `groups` always reflects membership of the Group resources on the server, on both backends. A
+  `groups` value supplied when a user is created is no longer kept.
+* **Sorting.** A filtered search with a `sortBy` attribute the actor may not read is refused.
+* **Status codes.** A request refused by an access rule returns 403 when the client is
+  authenticated and 401 when it is anonymous.
+* **Listing.** On the memory backend, an actor limited to certain attributes can list resources
+  without a server error.
+
+Bulk
+
+* **Bulk with security enabled.** Each operation is authorized as if it were sent on its own, and a
+  refused operation has its own 403 in the response. An anonymous request with no allowed operation
+  is refused as a whole with 401.
+* **Error limit.** All operations are checked before the first one runs. If the refused ones reach
+  the limit (`failOnErrors` or `scim.bulk.max.errors`), nothing runs. Uniqueness conflicts count
+  toward the limit. Operations that were not run do not appear in the response.
+* **References.** `bulkId` references are resolved in paths and in attribute values. An operation
+  that refers to an undefined, failed or later operation returns 400 in its own entry.
+
+Authentication
+
+* **Bearer tokens.** `scim.security.authen.jwt=false` now turns bearer tokens off. A token needs a
+  `scope` claim that is a space-separated string. Malformed credentials return 401.
+* **Example manifests.** The example Kubernetes manifests no longer contain a usable token key. Set
+  `mp.jwt.verify.publickey` to the key of your own issuer. If a deployment was made from an earlier
+  example, replace its key.
+
+Open Policy Agent (OPA)
+
+* **Input.** The policy input no longer includes the `Authorization` header or `auth.token`. Policies
+  that parsed the token need to use the other `auth` values.
+* **Answers.** A request the policy does not allow returns 403, or 401 when anonymous. If the policy
+  can't be reached, or answers with an error or an empty result, the request returns 500.
+* **Bulk.** The policy is called once for each operation. See
+  [OPA Access Control](OPA_AccessControl.md).
+
+Events
+
+* **PATCH events.** Attributes that are never returned, such as `password`, are not included, and a
+  PATCH that changes only those publishes no event. Receivers that relied on PATCH events to copy
+  passwords no longer get them. A PATCH without a `path` now publishes an event.
+* **Received events.** When `scim.signals.rcv.iss` or `scim.signals.rcv.aud` is set, an event with
+  another value is logged, acknowledged and not applied.
+* **Receiver keys.** When `scim.signals.rcv.iss.jwksUrl` is set, polling waits until the key is
+  loaded. The load is retried every `scim.signals.jwks.refresh.interval`; after
+  `scim.signals.rcv.retry.max` failures the receive stream is disabled until restart. A key in
+  `scim.signals.rcv.iss.jwksJson` that can't be used is reported as a configuration error and the
+  receive stream does not start.
+* **Unsigned streams.** Streams without a key keep working. The server logs one warning for each at
+  start.
+
+Backends and logs
+
+* **Memory backend.** An `id` is found only under its own resource type; elsewhere it returns 404.
+  A conditional delete that does not match returns 404 and removes nothing.
+* **Mongo backend.** A list request stops reading once it passes `scim.query.max.resultsize`. The
+  `totalResults` reported with that error is the limit plus one.
+* **Files and logs.** The server no longer writes a `test.prop` file, and Mongo addresses in logs do
+  not show the login. Delete any `test.prop` left under `scim.root.dir` by an earlier release.
 
 ### Release 0.10.9
 
@@ -284,8 +365,7 @@ The published Docker image is `independentid/i2scim-universal:<tag>`. The same i
 
 * Configurable schema support - i2scim supports resource type schema definitions (as described in RFC7643) loaded 
   through K8S ConfigMap definitions. 
-* Full SCIM V2 (RFC7644) protocol support including JSON Patch. Bulk support is planned for a future 
-  release.
+* Full SCIM V2 (RFC7644) protocol support including JSON Patch and Bulk requests.
 * Support for HTTP HEAD and HTTP Conditional [RFC7232](https://datatracker.ietf.org/doc/html/rfc7232) qualifiers.
 * Kubernetes deployment using docker on Intel and ARM64 (e.g. Raspberry Pi).
 * SmallRye DevOps Health, Liveness and performance interceptor support ready (e.g. grafana).

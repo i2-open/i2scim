@@ -82,7 +82,7 @@ These properties allow the SSF client to trust custom CA roots (e.g., for self-s
 **scim.bulk.max.errors** - The maximum number of errors that can be tolerated in a single bulk request (DEFAULT: 5). A request's own `failOnErrors` value takes precedence. The result lists the operations that were processed, each with its own status. When the operations refused by an access rule are enough to reach the limit, no operation is run and the result lists only the refused ones.
 
 ### SCIM Signals
-**scim.signals.rcv.retry.max** - The maximum number of times to retry a polling connection on error (DEFAULT: 10).
+**scim.signals.rcv.retry.max** - The maximum number of times to retry a polling connection on error (DEFAULT: 10). It also limits how many times the server tries to load the receive stream's key from `scim.signals.rcv.iss.jwksUrl` before the receive stream is disabled.
 
 **scim.signals.rcv.retry.interval** - The initial retry interval in milliseconds (DEFAULT: 2000).
 
