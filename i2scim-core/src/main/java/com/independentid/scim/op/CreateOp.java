@@ -93,8 +93,12 @@ public class CreateOp extends Operation implements IBulkOp {
 
         try {
             newResource = new ScimResource(schemaManager, node, null, getResourceType().getTypePath());
-            if (!ctx.isReplicaOp())
+            if (!ctx.isReplicaOp()) {
                 newResource.setId(null); // ignore inbound identifiers (unless via replication).
+                // The creation time is set by the server (unless via replication).
+                if (newResource.getMeta() != null)
+                    newResource.getMeta().setCreatedDate(null);
+            }
         } catch (ScimException | ParseException e) {
             ScimException se;
             if (e instanceof ParseException) {
