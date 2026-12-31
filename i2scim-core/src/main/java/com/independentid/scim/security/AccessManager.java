@@ -258,7 +258,7 @@ public class AccessManager {
             return false; // path is not permitted
         ctx.setAciSet(set);
         if (ScimParams.PATH_BULK.equals("/" + ctx.getResourceContainer()))
-            ctx.setBulkAccess(identity, this::getAcisByPath);
+            ctx.setBulkAccess(identity, (opCtx, index) -> getAcisByPath(opCtx));
 
         return true;
     }

@@ -138,4 +138,96 @@ public class PolicyDecisionTest {
         PolicyStub.start();
         assertThat(storedCount(down)).as("users stored while the policy endpoint was down").isEqualTo(0);
     }
+
+
+    static String bulkRequest(int failOnErrors, String... operations) {
+        return "{\"schemas\":[\"urn:ietf:params:scim:api:messages:2.0:BulkRequest\"],"
+                + "\"failOnErrors\":" + failOnErrors + ",\"Operations\":[" + String.join(",", operations) + "]}";
+    }
+
+    static String bulkCreate(String userName) {
+        return "{\"method\":\"POST\",\"path\":\"/Users\",\"bulkId\":\"" + userName + "\",\"data\":{\"schemas\":[\""
+                + USER_SCHEMA + "\"],\"userName\":\"" + userName + "\"}}";
+    }
+
+    /** Sends a Bulk request as root and returns the entries of its response. */
+    JsonNode bulkEntries(String bulkRequest) throws Exception {
+        HttpPost post = new HttpPost(url("/Bulk"));
+        post.setEntity(new StringEntity(bulkRequest, SCIM_JSON));
+        post.addHeader(HttpHeaders.AUTHORIZATION, root());
+        try (CloseableHttpResponse resp = TestUtils.executeRequest(post)) {
+            assertThat(resp.getCode()).as("Bulk request").isEqualTo(HttpStatus.SC_OK);
+            return JsonUtil.getJsonTree(EntityUtils.toString(resp.getEntity())).path("Operations");
+        }
+    }
+
+    @Test
+    public void c_allowedBulkOperationRuns() throws Exception {
+        String user = "opa.bulk." + RUN;
+
+        PolicyStub.answer(PolicyStub.ALLOW);
+        JsonNode entries = bulkEntries(bulkRequest(0, bulkCreate(user)));
+
+        assertThat(entries.size()).as("entries").isEqualTo(1);
+        assertThat(entries.path(0).path("status").asText()).as("status of the create").isEqualTo("201");
+        assertThat(storedCount(user)).as("users stored by the Bulk create").isEqualTo(1);
+    }
+
+    static String bulkDelete(String path) {
+        return "{\"method\":\"DELETE\",\"path\":\"" + path + "\"}";
+    }
+
+    /** Creates a user with the stub allowing it and returns its path, e.g. /Users/abc. */
+    String createdUserPath(String userName) throws Exception {
+        PolicyStub.answer(PolicyStub.ALLOW);
+        String location = bulkEntries(bulkRequest(0, bulkCreate(userName))).path(0).path("location").asText();
+        assertThat(location).as("location of " + userName).contains("/Users/");
+        return location.substring(location.indexOf("/Users/"));
+    }
+
+    @Test
+    public void d_policyAnswersApplyToTheirOwnOperation() throws Exception {
+        String kept = "opa.kept." + RUN;
+        String added = "opa.added." + RUN;
+        String keptPath = createdUserPath(kept);
+
+        PolicyStub.answer(PolicyStub.DENY_DELETES);
+        JsonNode entries = bulkEntries(bulkRequest(0, bulkCreate(added), bulkDelete(keptPath)));
+
+        assertThat(entries.size()).as("entries").isEqualTo(2);
+        assertThat(entries.path(0).path("status").asText()).as("status of the create").isEqualTo("201");
+        assertThat(entries.path(1).path("status").asText()).as("status of the delete").isEqualTo("403");
+        assertThat(storedCount(added)).as("users stored by the allowed create").isEqualTo(1);
+        assertThat(storedCount(kept)).as("users left by the refused delete").isEqualTo(1);
+    }
+
+    @Test
+    public void e_errorLimitCountsPolicyRefusals() throws Exception {
+        String kept = "opa.limit.kept." + RUN;
+        String added = "opa.limit.added." + RUN;
+        String keptPath = createdUserPath(kept);
+
+        PolicyStub.answer(PolicyStub.DENY_DELETES);
+        JsonNode entries = bulkEntries(bulkRequest(1, bulkCreate(added), bulkDelete(keptPath)));
+
+        assertThat(entries.size()).as("entries").isEqualTo(1);
+        assertThat(entries.path(0).path("method").asText()).as("reported operation").isEqualTo("DELETE");
+        assertThat(entries.path(0).path("status").asText()).as("status of the delete").isEqualTo("403");
+        assertThat(storedCount(added)).as("users stored by the create that did not run").isEqualTo(0);
+        assertThat(storedCount(kept)).as("users left by the refused delete").isEqualTo(1);
+    }
+
+    @Test
+    public void f_bulkStopsWhenPolicyEndpointIsDown() throws Exception {
+        String down = "opa.bulk.down." + RUN;
+
+        PolicyStub.stop();
+        HttpPost post = new HttpPost(url("/Bulk"));
+        post.setEntity(new StringEntity(bulkRequest(0, bulkCreate(down)), SCIM_JSON));
+        assertThat(status(post, root())).as("Bulk request while the policy endpoint is down")
+                .isEqualTo(HttpStatus.SC_INTERNAL_SERVER_ERROR);
+
+        PolicyStub.start();
+        assertThat(storedCount(down)).as("users stored while the policy endpoint was down").isEqualTo(0);
+    }
 }

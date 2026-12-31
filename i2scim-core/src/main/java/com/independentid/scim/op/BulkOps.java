@@ -224,9 +224,10 @@ public class BulkOps extends Operation implements IBulkIdResolver {
 	 * Gives each operation the caller of this request and the access rules that apply to it.
 	 */
 	public void initAccess() {
-		for (Operation op : this.ops) {
-			if (op.getRequestCtx() != null) // null when the operation could not be parsed
-				op.getRequestCtx().initFromBulk(getRequestCtx());
+		for (int i = 0; i < this.ops.size(); i++) {
+			RequestCtx opCtx = this.ops.get(i).getRequestCtx();
+			if (opCtx != null) // null when the operation could not be parsed
+				opCtx.initFromBulk(getRequestCtx(), i);
 		}
 	}
 

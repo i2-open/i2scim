@@ -16,6 +16,7 @@
 
 package com.independentid.scim.test.opa;
 
+import com.independentid.scim.serializer.JsonUtil;
 import com.sun.net.httpserver.HttpServer;
 
 import java.io.IOException;
@@ -40,6 +41,9 @@ public final class PolicyStub {
 
     /** Policy answer that refuses the request. */
     public static final String DENY = "{\"result\":{\"authz\":{\"allow\":false}}}";
+
+    /** Set with {@link #answer(String)}: the stub refuses a query for a delete and allows any other. */
+    public static final String DENY_DELETES = "deny-deletes";
 
     private static final String KEY_SERVER = "i2scim.test.policystub.server";
     private static final String KEY_PORT = "i2scim.test.policystub.port";
@@ -91,9 +95,13 @@ public final class PolicyStub {
     private static HttpServer bind(int onPort) throws IOException {
         HttpServer srv = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), onPort), 0);
         srv.createContext("/", exchange -> {
-            System.setProperty(KEY_QUERY,
-                    new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
-            byte[] body = System.getProperty(KEY_ANSWER, ALLOW).getBytes(StandardCharsets.UTF_8);
+            String query = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
+            System.setProperty(KEY_QUERY, query);
+            String answer = System.getProperty(KEY_ANSWER, ALLOW);
+            if (answer.equals(DENY_DELETES))
+                answer = JsonUtil.getJsonTree(query).path("input").path("operation").asText().equals("delete")
+                        ? DENY : ALLOW;
+            byte[] body = answer.getBytes(StandardCharsets.UTF_8);
             exchange.getResponseHeaders().add("Content-Type", "application/json");
             exchange.sendResponseHeaders(200, body.length);
             try (OutputStream out = exchange.getResponseBody()) {

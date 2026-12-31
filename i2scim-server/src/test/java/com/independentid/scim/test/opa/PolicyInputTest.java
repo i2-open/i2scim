@@ -24,10 +24,13 @@ import io.quarkus.test.junit.QuarkusTest;
 import io.quarkus.test.junit.TestProfile;
 import jakarta.inject.Inject;
 import org.apache.hc.client5.http.classic.methods.HttpGet;
+import org.apache.hc.client5.http.classic.methods.HttpPost;
 import org.apache.hc.client5.http.impl.classic.CloseableHttpResponse;
+import org.apache.hc.core5.http.ContentType;
 import org.apache.hc.core5.http.HttpHeaders;
 import org.apache.hc.core5.http.HttpStatus;
 import org.apache.hc.core5.http.io.entity.EntityUtils;
+import org.apache.hc.core5.http.io.entity.StringEntity;
 import org.junit.jupiter.api.MethodOrderer;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestMethodOrder;
@@ -96,5 +99,41 @@ public class PolicyInputTest {
 
         assertThat(input.path("path").asText()).as("path").isEqualTo("/Users");
         assertThat(input.path("operation").asText()).as("operation").isEqualTo("read");
+    }
+
+    @Test
+    public void c_bulkOperationQueryHasNoCredentials() throws Exception {
+        String bearerHeader = testUtils.getAuthToken("admin", true);
+        String rawToken = bearerHeader.substring("Bearer ".length());
+
+        PolicyStub.start();
+        PolicyStub.answer(PolicyStub.ALLOW);
+        PolicyStub.clearLastQuery();
+        HttpPost post = new HttpPost(TestUtils.mapPathToReqUrl(baseUrl, "/Bulk"));
+        post.addHeader(HttpHeaders.AUTHORIZATION, bearerHeader);
+        post.setEntity(new StringEntity("{\"schemas\":[\"urn:ietf:params:scim:api:messages:2.0:BulkRequest\"],"
+                + "\"Operations\":[{\"method\":\"DELETE\",\"path\":\"/Users/none\"}]}",
+                ContentType.create("application/scim+json")));
+        try (CloseableHttpResponse resp = TestUtils.executeRequest(post)) {
+            EntityUtils.consume(resp.getEntity());
+            assertThat(resp.getCode()).as("Bulk request with a bearer token").isEqualTo(HttpStatus.SC_OK);
+        }
+        String query = PolicyStub.lastQuery();
+        assertThat(query).as("policy query received by the stub").isNotNull();
+
+        assertThat(query).as("policy query").doesNotContain(rawToken);
+        JsonNode input = JsonUtil.getJsonTree(query).path("input");
+        for (Iterator<String> names = input.path("http").path("headers").fieldNames(); names.hasNext(); )
+            assertThat(names.next()).as("header name in the policy query").isNotEqualToIgnoringCase("Authorization");
+        assertThat(input.path("auth").has("token")).as("token member in the policy query").isFalse();
+
+        // The query describes the operation as the same single request would be described.
+        assertThat(input.path("http").path("method").asText()).as("method").isEqualTo("DELETE");
+        assertThat(input.path("http").path("uri").asText()).as("uri").endsWith("/Users/none").doesNotContain("Bulk");
+        assertThat(input.path("path").asText()).as("path").isEqualTo("/Users/none");
+        assertThat(input.path("container").asText()).as("container").isEqualTo("Users");
+        assertThat(input.path("id").asText()).as("id").isEqualTo("none");
+        assertThat(input.path("operation").asText()).as("operation").isEqualTo("delete");
+        assertThat(input.path("auth").path("sub").asText()).as("subject claim").isEqualTo("admin");
     }
 }

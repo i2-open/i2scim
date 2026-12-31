@@ -136,6 +136,25 @@ When OPA is called, i2scim constructs a JSON document with the following attribu
 Note at this time, i2scim integration with OPA does not expose the HTTP body of SCI Create, PUT, or PATCH 
 operations as input to OPA. 
 
+### Bulk Requests
+
+Each operation of a Bulk request (`POST /Bulk`) is authorized on its own. Before any operation runs, i2scim calls OPA 
+once for each operation, so a Bulk request of N operations makes N calls. There is no separate call for the Bulk 
+request itself. 
+
+* The `input` of each call describes the operation as the same single request would be described: `http.method`, 
+  `http.uri`, `path`, `container`, `id` and `operation` are those of the operation (for example `DELETE`, `/Users/<id>` 
+  and `delete`), not those of the Bulk request. `auth` and the remaining `http` values, including the headers, are those 
+  of the Bulk request.
+* The answer applies to that operation only. An operation OPA does not allow has the status 403 (or 401 if the request 
+  is anonymous) in its own entry of the Bulk response, and the other operations are still processed. If the refused 
+  operations alone reach the error limit (`failOnErrors`, or the server's `scim.bulk.max.errors`), no operation is run 
+  and only the refused operations are reported. 
+* If OPA can't be reached, or gives an empty answer, for any of the operations, the Bulk request returns status 500 and 
+  no operation is run.
+* OPA is not called for an operation that is malformed, which has its own error in the response, nor for a Bulk request 
+  with more operations than `scim.bulk.max.ops`, which is refused as a whole.
+
 ### i2scim.authz Rego
 
 A sample i2scim policy rego file is provided which i2scim calls for authorization decisions. As discussed above, the 
