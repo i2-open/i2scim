@@ -19,6 +19,7 @@ package com.independentid.scim.security;
 import com.independentid.scim.core.ConfigMgr;
 import io.netty.handler.codec.http.HttpHeaderNames;
 import io.netty.handler.codec.http.HttpResponseStatus;
+import io.quarkus.security.AuthenticationFailedException;
 import io.quarkus.security.identity.IdentityProviderManager;
 import io.quarkus.security.identity.SecurityIdentity;
 import io.quarkus.security.identity.request.AuthenticationRequest;
@@ -94,6 +95,10 @@ public class ScimAuthMechanism implements HttpAuthenticationMechanism {
                         .addRole("anonymous")
                         .build();
                 return Uni.createFrom().item(identity);
+            }
+            if (!cmgr.isAuthJwt()) {
+                logger.debug("Bearer token refused: scim.security.authen.jwt is false.");
+                return Uni.createFrom().failure(new AuthenticationFailedException());
             }
             //Must be a JWT Token
             return jdelegate.authenticate(context,identityProviderManager);
