@@ -144,7 +144,7 @@ public class ScimSecurityFilter implements Filter {
             if (path == null)
                 path = httpServletRequest.getRequestURI();
             // Liveness/health check do not require authorization
-            if (path.startsWith("/q")) {
+            if (path.equals("/q/health") || path.startsWith("/q/health/") || path.equals("/q/metrics")) {
                 // allow healthcheck to proceed
                 chain.doFilter(request, response);
                 return;

@@ -176,11 +176,17 @@ public class OpaSecurityFilter implements Filter {
                         chain.doFilter(request,response);
                         return;
                     }
-                    ((HttpServletResponse)response).setStatus(ScimResponse.ST_UNAUTHORIZED);
+                    // Refused by policy: no further chain processing
+                    if (identity.isAnonymous() || ctx.isAnonymous())
+                        ((HttpServletResponse)response).setStatus(ScimResponse.ST_UNAUTHORIZED);
+                    else
+                        ((HttpServletResponse)response).setStatus(ScimResponse.ST_FORBIDDEN);
+                    return;
                 }
             } catch (IOException | ParseException e) {
                 logger.error("Error calling OpenPolicyAgent: "+e.getMessage(),e);
                 ((HttpServletResponse)response).setStatus(HttpServletResponse.SC_INTERNAL_SERVER_ERROR);
+                return;
             }
 
 
