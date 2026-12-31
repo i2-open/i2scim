@@ -17,9 +17,11 @@ package com.independentid.scim.op;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.independentid.scim.core.err.ConflictException;
+import com.independentid.scim.core.err.ForbiddenException;
 import com.independentid.scim.core.err.InvalidValueException;
 import com.independentid.scim.core.err.ScimException;
 import com.independentid.scim.core.err.TooLargeException;
+import com.independentid.scim.core.err.UnauthorizedException;
 import com.independentid.scim.protocol.BulkResponse;
 import com.independentid.scim.protocol.RequestCtx;
 import com.independentid.scim.protocol.ScimParams;
@@ -383,7 +385,17 @@ public class BulkOps extends Operation implements IBulkIdResolver {
 		if (logger.isDebugEnabled()) {
 			logger.debug("Processing BATCH request with "+this.ops.size()+" operations.");
 		}
+		// Every operation is checked before the first one runs. When the operations refused by an access rule are enough
+		// to reach the error limit, none of the others is run or reported.
+		List<Operation> refused = new ArrayList<>();
 		for (Operation op : this.ops) {
+			op.prepare();
+			if (isRefused(op))
+				refused.add(op);
+		}
+		boolean limitReached = this.failOnErrors > 0 && refused.size() >= this.failOnErrors;
+
+		for (Operation op : limitReached ? refused : this.ops) {
 			if (!op.isDone()) {
 				OpStat stat = op.getStats();
 				stat.setBulkExecNumber(batchExecNum++);
@@ -391,11 +403,11 @@ public class BulkOps extends Operation implements IBulkIdResolver {
 			}
 
 			bulkResponse.addOpResp(op);
-			if (op.isError())
+			if (isFailed(op))
 				this.opFailed++;
 			else
 				this.opCompleted++;
-			if (this.failOnErrors > 0 && this.opFailed >= this.failOnErrors)
+			if (!limitReached && this.failOnErrors > 0 && this.opFailed >= this.failOnErrors)
 				break; // stop processing as we have had too many errors
 		}
 		this.scimresp = bulkResponse;
@@ -407,6 +419,18 @@ public class BulkOps extends Operation implements IBulkIdResolver {
 			logger.debug(buf);
 			logger.debug("=========End BATCH Request==========");
 		}
+	}
+
+	/**
+	 * A backend may report a failure, such as a uniqueness conflict, as a response with an error status.
+	 */
+	private static boolean isFailed(Operation op) {
+		return op.isError() || (op.getScimResponse() != null && op.getScimResponse().getStatus() >= 400);
+	}
+
+	private static boolean isRefused(Operation op) {
+		Exception e = op.getCompletionException();
+		return e instanceof ForbiddenException || e instanceof UnauthorizedException;
 	}
 
 	/**

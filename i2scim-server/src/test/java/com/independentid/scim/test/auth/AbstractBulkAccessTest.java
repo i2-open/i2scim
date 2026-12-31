@@ -45,8 +45,17 @@ public abstract class AbstractBulkAccessTest extends AccessTestSupport {
 
     /** Sends a bulk request, asserts 200 for the request as a whole and returns the result entries. */
     JsonNode bulk(String authHeader, String... operations) throws Exception {
-        Result res = post(url("/Bulk"), authHeader,
-                "{\"schemas\":[\"" + BULK_SCHEMA + "\"],\"Operations\":[" + String.join(",", operations) + "]}");
+        return send(authHeader, "", operations);
+    }
+
+    /** As {@link #bulk}, with a failOnErrors limit. */
+    JsonNode bulkWithLimit(String authHeader, int failOnErrors, String... operations) throws Exception {
+        return send(authHeader, "\"failOnErrors\":" + failOnErrors + ",", operations);
+    }
+
+    private JsonNode send(String authHeader, String members, String... operations) throws Exception {
+        Result res = post(url("/Bulk"), authHeader, "{\"schemas\":[\"" + BULK_SCHEMA + "\"]," + members
+                + "\"Operations\":[" + String.join(",", operations) + "]}");
         assertThat(res.status).as("bulk request").isEqualTo(HttpStatus.SC_OK);
         return res.body.path("Operations");
     }
@@ -151,5 +160,71 @@ public abstract class AbstractBulkAccessTest extends AccessTestSupport {
         assertThat(ops.get(1).path("status").asText()).as("delete status").isEqualTo("403");
         assertThat(findUser("besidedenied").path("totalResults").asInt()).as("user is stored").isEqualTo(1);
         assertThat(readAsRoot(keptUrl).path("userName").asText()).as("delete target").isEqualTo("kept");
+    }
+
+    @Test
+    public void g_limitReachedBeforeAnythingRuns() throws Exception {
+        String keptUrl = createUser("\"userName\":\"keptatone\"");
+
+        JsonNode ops = bulkWithLimit(emma(), 1,
+                createUserOp("ahead", "aheadofdenied", ""), changeOp("DELETE", keptUrl, null));
+
+        assertThat(ops.size()).as("one entry").isEqualTo(1);
+        assertThat(ops.get(0).path("method").asText()).isEqualTo("DELETE");
+        assertThat(ops.get(0).path("status").asText()).as("delete status").isEqualTo("403");
+        assertThat(findUser("aheadofdenied").path("totalResults").asInt()).as("nothing is created").isEqualTo(0);
+        assertThat(readAsRoot(keptUrl).path("userName").asText()).as("delete target").isEqualTo("keptatone");
+    }
+
+    @Test
+    public void h_twoDeniedReachTheLimit() throws Exception {
+        String firstUrl = createUser("\"userName\":\"keptfirst\"");
+        String secondUrl = createUser("\"userName\":\"keptsecond\"");
+
+        JsonNode ops = bulkWithLimit(emma(), 2,
+                createUserOp("one", "limittwoone", ""), changeOp("DELETE", firstUrl, null),
+                createUserOp("two", "limittwotwo", ""),
+                changeOp("PUT", secondUrl, "{\"schemas\":[\"" + USER_SCHEMA + "\"],\"userName\":\"keptsecond\"}"),
+                createUserOp("three", "limittwothree", ""));
+
+        assertThat(ops.size()).as("two entries").isEqualTo(2);
+        assertThat(ops.get(0).path("method").asText()).isEqualTo("DELETE");
+        assertThat(ops.get(0).path("status").asText()).as("delete status").isEqualTo("403");
+        assertThat(ops.get(1).path("method").asText()).isEqualTo("PUT");
+        assertThat(ops.get(1).path("status").asText()).as("put status").isEqualTo("403");
+        for (String name : new String[]{"limittwoone", "limittwotwo", "limittwothree"})
+            assertThat(findUser(name).path("totalResults").asInt()).as(name + " is not created").isEqualTo(0);
+        assertThat(get(firstUrl, root()).status).as("delete target").isEqualTo(HttpStatus.SC_OK);
+    }
+
+    @Test
+    public void i_oneDeniedBelowTheLimit() throws Exception {
+        String keptUrl = createUser("\"userName\":\"keptbelow\"");
+
+        JsonNode ops = bulkWithLimit(emma(), 2, createUserOp("before", "belowbefore", ""),
+                changeOp("DELETE", keptUrl, null), createUserOp("after", "belowafter", ""));
+
+        assertThat(ops.size()).as("three entries").isEqualTo(3);
+        assertThat(ops.get(0).path("status").asText()).as("first create status").isEqualTo("201");
+        assertThat(ops.get(1).path("status").asText()).as("delete status").isEqualTo("403");
+        assertThat(ops.get(2).path("status").asText()).as("second create status").isEqualTo("201");
+        assertThat(findUser("belowbefore").path("totalResults").asInt()).isEqualTo(1);
+        assertThat(findUser("belowafter").path("totalResults").asInt()).isEqualTo(1);
+        assertThat(get(keptUrl, root()).status).as("delete target").isEqualTo(HttpStatus.SC_OK);
+    }
+
+    @Test
+    public void j_runtimeFailureCountsTowardTheLimit() throws Exception {
+        createUser("\"userName\":\"taken\"");
+
+        JsonNode ops = bulkWithLimit(emma(), 1, createUserOp("first", "beforeconflict", ""),
+                createUserOp("dup", "taken", ""), createUserOp("last", "afterconflict", ""));
+
+        assertThat(ops.size()).as("two entries").isEqualTo(2);
+        assertThat(ops.get(0).path("status").asText()).as("first create status").isEqualTo("201");
+        assertThat(ops.get(1).path("bulkId").asText()).isEqualTo("dup");
+        assertThat(ops.get(1).path("status").asText()).as("conflict status").isEqualTo("409");
+        assertThat(findUser("beforeconflict").path("totalResults").asInt()).isEqualTo(1);
+        assertThat(findUser("afterconflict").path("totalResults").asInt()).as("not reached").isEqualTo(0);
     }
 }

@@ -104,6 +104,9 @@ public class Operation extends RecursiveAction {
     private String txnId = null;
     private boolean asyncRequest = false;
 
+    // True once the request has been parsed and checked, see prepare().
+    private boolean prepared = false;
+
     public static void initialize(ConfigMgr configMgr) {
         Operation.configMgr = configMgr;
         Operation.schemaManager = configMgr.getSchemaManager();
@@ -487,6 +490,38 @@ public class Operation extends RecursiveAction {
     }
 
     /**
+     * Parses the request and runs the pre-operation plugins, which include the access checks, without performing the
+     * operation. A Bulk request calls this for each of its operations before it runs the first one. Otherwise it is
+     * part of {@link #compute()}, which does not repeat it.
+     */
+    void prepare() {
+        if (this.prepared || this.isError())
+            return;
+        this.prepared = true;
+        this.opState = OpState.preOp;
+        try {
+            if (logger.isTraceEnabled())
+                logger.trace("Start operation pre-proccesing ["
+                        + getClass().getSimpleName() + "]");
+            doPreOperation();
+
+            //Now that operation should be fully parsed, run the plugins (unless the request was rejected).
+            if (pluginHandler != null && !this.isError()) {
+                try {
+                    pluginHandler.doPreOperations(this);
+                } catch (ScimException e) {
+                    e.printStackTrace();
+                }
+            }
+        } catch (RuntimeException e) {
+            // An unexpected failure while parsing or validating the request is a client error.
+            this.finalState = this.opState;
+            this.err = mapUnexpectedFailure(this.opState, e);
+            this.opState = OpState.fatal;
+        }
+    }
+
+    /**
      * This method is called by the thread pool to invoke the transaction lifecycle. Do not override this class!
      * <p>
      * The order of execution is: 1 doPredicateOperations - invokes any bulk requests that must occur before the current
@@ -502,10 +537,8 @@ public class Operation extends RecursiveAction {
             if (this.predicateOps.size() > 0)
                 doPredicateOperations();
 
-            if (this.isError())
+            if (this.isError() && !this.prepared)
                 return; // Nothing to do, parsing error
-
-            this.opState = OpState.preOp;
 
             // Check that predicate oeprations have completed. If not, wait.
 			/*
@@ -535,19 +568,7 @@ public class Operation extends RecursiveAction {
 			}
 			*/
 
-            if (logger.isTraceEnabled())
-                logger.trace("Start operation pre-proccesing ["
-                        + getClass().getSimpleName() + "]");
-            doPreOperation();
-
-            //Now that operation should be fully parsed, run the plugins (unless the request was rejected).
-            if (pluginHandler != null && !this.isError()) {
-                try {
-                    pluginHandler.doPreOperations(this);
-                } catch (ScimException e) {
-                    e.printStackTrace();
-                }
-            }
+            prepare();
 
             this.finalState = this.opState;
             if (!this.isError()) {
