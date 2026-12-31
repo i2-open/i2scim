@@ -25,6 +25,7 @@ import com.independentid.scim.protocol.Filter;
 import com.independentid.scim.protocol.ListResponse;
 import com.independentid.scim.protocol.RequestCtx;
 import com.independentid.scim.protocol.ScimResponse;
+import com.independentid.scim.resource.ComplexValue;
 import com.independentid.scim.resource.MultiValue;
 import com.independentid.scim.resource.ScimResource;
 import com.independentid.scim.resource.StringValue;
@@ -172,8 +173,10 @@ public class ScimBasicIdentityProvider implements IdentityProvider<UsernamePassw
                 if (val instanceof MultiValue) {
                     Collection<Value> vals = ((MultiValue) val).values();
                     for (Value aval : vals) {
-                        StringValue sval = (StringValue) aval;
-                        builder.addRole(sval.toString());
+                        // roles is complex in the core schema: the role name is its "value" sub-attribute
+                        Value roleName = aval instanceof ComplexValue ? ((ComplexValue) aval).getValue("value") : aval;
+                        if (roleName instanceof StringValue)
+                            builder.addRole(roleName.toString());
                     }
 
                 } else {

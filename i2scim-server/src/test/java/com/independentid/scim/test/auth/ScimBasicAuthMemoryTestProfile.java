@@ -1,5 +1,5 @@
 /*
- * Copyright 2021.  Independent Identity Incorporated
+ * Copyright 2026.  Independent Identity Incorporated
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -17,20 +17,18 @@
 package com.independentid.scim.test.auth;
 
 import com.independentid.scim.backend.memory.MemoryProvider;
-import com.independentid.scim.test.misc.TestUtils;
 import io.quarkus.test.junit.QuarkusTestProfile;
 
-import java.util.HashMap;
 import java.util.Map;
 
 /**
- * Memory backend with security and HTTP Basic authentication enabled (the default shape of the published image).
+ * Memory backend with security and HTTP Basic authentication enabled.
  */
 public class ScimBasicAuthMemoryTestProfile implements QuarkusTestProfile {
 
     @Override
     public Map<String, String> getConfigOverrides() {
-        Map<String, String> cmap = new HashMap<>(Map.of(
+        return Map.of(
                 "scim.prov.providerClass", MemoryProvider.class.getName(),
 
                 "scim.security.enable", "true",
@@ -43,16 +41,7 @@ public class ScimBasicAuthMemoryTestProfile implements QuarkusTestProfile {
 
                 "scim.event.enable", "false",
                 "scim.root.dir", "." //enables local debug testing
-        ));
-
-        cmap.putAll(Map.of(
-                "scim.security.authen.jwt", "true",
-                "mp.jwt.verify.publickey.location", TestUtils.VALIDATE_KEY,
-                "smallrye.jwt.always-check-authorization", "true",
-                "mp.jwt.verify.issuer", "test.i2scim.io",
-                "mp.jwt.verify.audience", "aud.test.i2scim.io"
-        ));
-        return cmap;
+        );
     }
 
     @Override
