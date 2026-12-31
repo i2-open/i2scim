@@ -78,4 +78,16 @@ public abstract class AbstractPatchAttributeRuleTest extends AccessTestSupport {
         assertThat(stored.path("displayName").asText()).as("displayName after PATCH").isEqualTo("Alice D");
         assertThat(stored.path(ENTERPRISE_SCHEMA).has("department")).as("department after PATCH").isFalse();
     }
+
+    @Test
+    public void e_patchByPathToAttributeNotAllowedIsRefused() throws Exception {
+        JsonNode before = readAsRoot(aliceUrl);
+
+        Result res = patch(aliceUrl, basic("alice", ALICE_PWD),
+                "{\"op\":\"replace\",\"path\":\"displayName\",\"value\":\"Alice E\"},"
+                        + "{\"op\":\"replace\",\"path\":\"active\",\"value\":false}");
+        assertThat(res.status).as("PATCH naming an attribute alice may not modify").isEqualTo(HttpStatus.SC_FORBIDDEN);
+
+        assertThat(readAsRoot(aliceUrl)).as("record after the refused PATCH").isEqualTo(before);
+    }
 }
