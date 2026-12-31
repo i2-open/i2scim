@@ -1012,6 +1012,8 @@ public class RequestCtx {
         Enumeration<String> headerNames = req.getHeaderNames();
         while (headerNames.hasMoreElements()) {
             String name = headerNames.nextElement();
+            if (name.equalsIgnoreCase(HttpHeaders.AUTHORIZATION))
+                continue; // credentials are not part of the policy input
             headers.put(name,req.getHeader(name));
         }
         Principal principal = getPrincipal();
@@ -1066,8 +1068,6 @@ public class RequestCtx {
                         claimsNode.put(claim, jwtPrincicpal.getClaim(claim).toString());
                 }
                  */
-
-                authNode.put("token",jwtPrincicpal.getRawToken());
             } else {
                 // unknown type... handle it generically
                 authNode.put("type",principal.getClass().getSimpleName());

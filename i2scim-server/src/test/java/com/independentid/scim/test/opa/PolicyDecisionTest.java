@@ -57,11 +57,14 @@ public class PolicyDecisionTest {
     static final ContentType SCIM_JSON = ContentType.create("application/scim+json");
     static final String USER_SCHEMA = "urn:ietf:params:scim:schemas:core:2.0:User";
 
-    @Inject
-    ConfigMgr cmgr;
+    /**
+     * Makes the user names of this run unique. The store is not erased here: erasing the memory store's directory also
+     * removes the test signing keys kept in it, which the other test class on this profile needs.
+     */
+    static final String RUN = Long.toString(System.nanoTime());
 
     @Inject
-    TestUtils testUtils;
+    ConfigMgr cmgr;
 
     @TestHTTPResource("/")
     URL baseUrl;
@@ -112,25 +115,27 @@ public class PolicyDecisionTest {
 
     @Test
     public void a_refusedCreateStopsWithCallerStatus() throws Exception {
-        testUtils.resetProvider(true);
+        String known = "opa.known." + RUN;
+        String anon = "opa.anon." + RUN;
 
         PolicyStub.answer(PolicyStub.DENY);
-        assertThat(createUser("opa.known", root())).as("refused create, authenticated caller")
+        assertThat(createUser(known, root())).as("refused create, authenticated caller")
                 .isEqualTo(HttpStatus.SC_FORBIDDEN);
-        assertThat(createUser("opa.anon", null)).as("refused create, anonymous caller")
+        assertThat(createUser(anon, null)).as("refused create, anonymous caller")
                 .isEqualTo(HttpStatus.SC_UNAUTHORIZED);
 
-        assertThat(storedCount("opa.known")).as("users stored by the refused authenticated create").isEqualTo(0);
-        assertThat(storedCount("opa.anon")).as("users stored by the refused anonymous create").isEqualTo(0);
+        assertThat(storedCount(known)).as("users stored by the refused authenticated create").isEqualTo(0);
+        assertThat(storedCount(anon)).as("users stored by the refused anonymous create").isEqualTo(0);
     }
 
     @Test
     public void b_createStopsWhenPolicyEndpointIsDown() throws Exception {
         PolicyStub.stop();
-        assertThat(createUser("opa.down", root())).as("create while the policy endpoint is down")
+        String down = "opa.down." + RUN;
+        assertThat(createUser(down, root())).as("create while the policy endpoint is down")
                 .isEqualTo(HttpStatus.SC_INTERNAL_SERVER_ERROR);
 
         PolicyStub.start();
-        assertThat(storedCount("opa.down")).as("users stored while the policy endpoint was down").isEqualTo(0);
+        assertThat(storedCount(down)).as("users stored while the policy endpoint was down").isEqualTo(0);
     }
 }
