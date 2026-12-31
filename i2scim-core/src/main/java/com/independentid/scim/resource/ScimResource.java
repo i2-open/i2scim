@@ -31,6 +31,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.io.*;
+import java.lang.reflect.InvocationTargetException;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.text.ParseException;
@@ -1411,6 +1412,28 @@ public class ScimResource implements IResourceModifier, IBulkIdTarget {
             if (smgr.isVirtualAttr(attr)) {
                 Value val = getValue(attr);
                 ((IVirtualValue) val).refreshValues();
+            }
+        }
+    }
+
+    /**
+     * Adds the read-only attributes the server calculates (e.g. groups) where this resource has no value for them, so
+     * that they are returned whether or not a value was supplied. The value is calculated when it is first used.
+     */
+    public void addCalculatedAttrs() {
+        if (mainSchema == null) return;
+        for (Attribute attr : mainSchema.getAttributes()) {
+            if (!smgr.isVirtualAttr(attr) || !Attribute.MUTABILITY_readOnly.equals(attr.getMutability())
+                    || coreAttrVals.containsKey(attr))
+                continue;
+            try {
+                Value val = smgr.constructValue(this, attr);
+                if (val != null) {
+                    coreAttrVals.put(attr, val);
+                    attrsInUse.add(attr);
+                }
+            } catch (InstantiationException | IllegalAccessException | InvocationTargetException e) {
+                logger.error("Error calculating attribute " + attr.getName() + ": " + e.getMessage(), e);
             }
         }
     }

@@ -384,6 +384,7 @@ public class MemoryProvider implements IScimProvider {
      */
     private void storeResource(ScimResource res) {
         res.refreshVirtualAttrs();
+        res.addCalculatedAttrs();
         this.mainMap.put(res.getId(), res);
         indexResource(res);
         Map<String, ScimResource> cmap = this.containerMaps.computeIfAbsent(res.getContainer(), k -> new ConcurrentHashMap<>());

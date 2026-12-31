@@ -115,4 +115,16 @@ public abstract class AbstractReadOnlyAttributeTest extends AccessTestSupport {
         assertThat(stored.path("displayName").asText()).as("displayName after PATCH").isEqualTo("Carol F");
         assertThat(stored.toString()).as("record after PATCH").doesNotContain("client-group");
     }
+
+    @Test
+    public void g_groupsShowsMembershipHeldByTheServer() throws Exception {
+        String frankUrl = createUser("\"userName\":\"frank\",\"displayName\":\"Frank A\"");
+        String frankId = frankUrl.substring(frankUrl.lastIndexOf('/') + 1);
+        Result res = post(url("/Groups"), root(),
+                "{\"schemas\":[\"urn:ietf:params:scim:schemas:core:2.0:Group\"],"
+                        + "\"displayName\":\"Server Group\",\"members\":[{\"value\":\"" + frankId + "\"}]}");
+        assertThat(res.status).as("create group").isEqualTo(HttpStatus.SC_CREATED);
+
+        assertThat(readAsRoot(frankUrl).path("groups").toString()).as("groups of a member").contains("Server Group");
+    }
 }
