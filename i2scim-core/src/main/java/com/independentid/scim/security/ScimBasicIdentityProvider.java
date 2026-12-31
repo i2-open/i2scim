@@ -48,6 +48,8 @@ import io.micrometer.core.annotation.Timed;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.util.Collection;
 import java.util.Iterator;
 
@@ -79,7 +81,10 @@ public class ScimBasicIdentityProvider implements IdentityProvider<UsernamePassw
     @Counted(value = "scim.auth.root",description = "Number of times root has authenticated via basic auth")
     public Uni<SecurityIdentity> doRootAuthentication(String userName, PasswordCredential cred) {
         String pwd = new String(cred.getPassword());
-        if (pwd.equals(cmgr.getRootPassword())) {
+        String rootPwd = cmgr.getRootPassword();
+        // MessageDigest.isEqual takes the same time wherever the values differ.
+        if (rootPwd != null && MessageDigest.isEqual(pwd.getBytes(StandardCharsets.UTF_8),
+                rootPwd.getBytes(StandardCharsets.UTF_8))) {
             SecurityIdentity identity = QuarkusSecurityIdentity.builder()
                     .setPrincipal(new BasicUserPrincipal(userName))
                     .addRole("root")

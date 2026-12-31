@@ -197,6 +197,15 @@ public class TestUtils {
     }
 
     /**
+     * @return A bearer Authorization header value for a token with the test issuer, audience and subject plus only the
+     * claims given.
+     */
+    public String getBearerWithClaims(String user, Map<String, Object> claims) {
+        return "Bearer " + Jwt.claims(claims).issuer(TEST_ISSUER).audience(TEST_AUDIENCE).subject(user)
+                .jws().sign(signKey);
+    }
+
+    /**
      * Updates a configuration hashmap with configured testing endpoints for MongoDB, OPA, etc. These
      * can be overridden using environment variables prefixed with "TEST_..." -- see static ENV values above.
      * If a value is already defined, the value is not updated.
