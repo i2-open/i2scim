@@ -37,7 +37,6 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.io.*;
-import java.time.Instant;
 import java.util.*;
 
 /**
@@ -251,7 +250,6 @@ public class ConfigMgr {
 
         if (logger.isDebugEnabled()) {
             // Dump diagnostic information to the logs...
-            Properties tprop = new Properties();
             logger.debug("SCIM Environment Run Properties");
             logger.debug(String.format("%-50s %s\n", "Property", "Value"));
             List<String> pvals = new ArrayList<>();
@@ -262,10 +260,8 @@ public class ConfigMgr {
                 try {
                     Optional<String> val = sysconf.getOptionalValue(prop, String.class);
                     String pval = "<optional>";
-                    if (val.isPresent()) {
-                        pval = val.get();
-                        tprop.put(prop, pval);
-                    }
+                    if (val.isPresent())
+                        pval = withoutLogin(val.get());
                     int len = prop.length();
                     if (len >= 50) {
                         int trim = len - 50;
@@ -283,12 +279,6 @@ public class ConfigMgr {
 
                 }
             }
-            File cfile = new File(rootFile, "test.prop");
-            Date now = Date.from(Instant.now());
-            FileOutputStream writer = new FileOutputStream(cfile);
-            tprop.store(writer,
-                    "# Properties captured " + now);
-            writer.close();
         }
 
         File dir = new File(logDir);
@@ -299,6 +289,15 @@ public class ConfigMgr {
         if (this.smgr == null)
             logger.error("Schema manager is NULL!!!");
         Operation.initialize(this);
+    }
+
+    /**
+     * @param value A configuration value that may hold a Mongo address
+     * @return The value for use in the log: a Mongo address keeps its servers and options but not its user name and
+     * password.
+     */
+    public static String withoutLogin(String value) {
+        return value.replaceAll("(mongodb(?:\\+srv)?://).*@", "$1");
     }
 
     public int getPort() {

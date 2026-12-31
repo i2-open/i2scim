@@ -142,7 +142,8 @@ public class MongoProvider implements IScimProvider {
 				URI newUrl = new URI(mUrl.getScheme()+"://"+userInfo+"@"+mUrl.getAuthority()+ mUrl.getRawPath());
 				dbUrl = newUrl.toString();
 			} catch (URISyntaxException e) {
-				logger.error("Received exception: "+e.getMessage(),e);
+				// The exception text holds the whole address, so only its reason is logged.
+				logger.error("The Mongo user name and password could not be added to the address: "+e.getReason());
 			}
 		} else {
 			if (!dbUrl.contains("@"))
