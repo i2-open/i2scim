@@ -37,6 +37,17 @@ All deployments should upgrade.
   runs on OpenJDK 27.0.1.1.
 * **Platform:** upgraded to Quarkus 3.40.2.1, a maintenance update of 3.40.2.
 
+Behavior changes in 0.10.9:
+
+* **Roles at Basic login.** An internal user whose SCIM record has a `roles` value can now
+  authenticate with HTTP Basic, and the `value` of each role is applied to the session as
+  described in [Access Control](AccessControl.md). In earlier releases such a login failed with
+  a server error, so stored roles never took effect over Basic. Before upgrading, review which
+  users hold `roles` values and which ACIs name those roles.
+* **Less output on the authentication path.** The server no longer echoes request details to
+  standard output while authenticating. Review the retention of container logs captured from
+  earlier releases.
+
 ### Release 0.10.8
 
 A security release. No configuration or API changes; upgrading from 0.10.7 is a drop-in image swap.
