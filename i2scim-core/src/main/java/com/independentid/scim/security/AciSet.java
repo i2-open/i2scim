@@ -266,9 +266,10 @@ public class AciSet {
         if (hasAcis() && right.equals(AccessControl.Rights.add)) {
             ScimResource res = op.getTransactionResource();
 
-            for (Attribute attr : res.getAttributesPresent()) {
+            // Attributes the actor may not add are taken out of the request, so they are not stored.
+            for (Attribute attr : new ArrayList<>(res.getAttributesPresent())) {
                 if (isAttributeNotAllowed(attr))
-                    res.blockAttribute(attr);
+                    res.removeValue(attr);
             }
 
             return isTargetFilterAllowed(res);
