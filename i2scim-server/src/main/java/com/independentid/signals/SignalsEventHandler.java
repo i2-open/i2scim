@@ -164,6 +164,7 @@ public class SignalsEventHandler implements IEventHandler {
             logger.error("Problem opening event steam client: " + e.getMessage(), e);
             throw new RuntimeException(e);
         }
+        logStreamsWithoutKey();
 
         List<String> rcvCfgTypes;
         if (rcvTypes.isPresent()) {
@@ -226,6 +227,24 @@ public class SignalsEventHandler implements IEventHandler {
             this.receiverThread = new SignalsEventReceiver(configMgr, this, ssfClient);
         }
         ready = true;
+    }
+
+    /**
+     * Stream keys are optional. A stream that has none configured is reported once at start-up.
+     */
+    private void logStreamsWithoutKey() {
+        PollStream poll = ssfClient.getPollStream();
+        if (poll != null && poll.enabled
+                && "NONE".equals(configProps.rcvIssJwksUrl) && "NONE".equals(configProps.rcvIssJwksJson)) {
+            logger.warn("Signals poll stream (id={}, endpoint={}) has no issuer key configured: received events are not verified",
+                    poll.streamId == null ? "default" : poll.streamId, poll.endpointUrl);
+        }
+        PushStream push = ssfClient.getPushStream();
+        if (push != null && push.enabled
+                && "NONE".equals(configProps.pubPemPath) && "NONE".equals(configProps.pubPemValue)) {
+            logger.warn("Signals push stream (id={}, endpoint={}) has no signing key configured: published events are unsigned",
+                    push.streamId == null ? "default" : push.streamId, push.endpointUrl);
+        }
     }
 
     private PendingPushStore createPendingPushStore() {
