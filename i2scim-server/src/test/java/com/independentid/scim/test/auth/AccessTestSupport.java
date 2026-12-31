@@ -22,6 +22,7 @@ import com.independentid.scim.serializer.JsonUtil;
 import com.independentid.scim.test.misc.TestUtils;
 import io.quarkus.test.common.http.TestHTTPResource;
 import jakarta.inject.Inject;
+import org.apache.hc.client5.http.classic.methods.HttpDelete;
 import org.apache.hc.client5.http.classic.methods.HttpGet;
 import org.apache.hc.client5.http.classic.methods.HttpPatch;
 import org.apache.hc.client5.http.classic.methods.HttpPost;
@@ -103,6 +104,10 @@ public abstract class AccessTestSupport {
 
     Result get(String url, String authHeader) throws Exception {
         return send(new HttpGet(url), authHeader, null);
+    }
+
+    Result delete(String url, String authHeader) throws Exception {
+        return send(new HttpDelete(url), authHeader, null);
     }
 
     Result put(String url, String authHeader, String body) throws Exception {

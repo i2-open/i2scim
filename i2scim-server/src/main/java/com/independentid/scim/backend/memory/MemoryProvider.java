@@ -502,6 +502,19 @@ public class MemoryProvider implements IScimProvider {
         }
     }
 
+    /**
+     * Finds a stored resource by id within the named resource container. A request at the root is not tied to a
+     * container.
+     */
+    private ScimResource lookup(String container, String id) {
+        if (id == null)
+            return null;
+        if (container == null || container.equals("/"))
+            return this.mainMap.get(id);
+        Map<String, ScimResource> map = this.containerMaps.get(container);
+        return map == null ? null : map.get(id);
+    }
+
     /* (non-Javadoc)
      * @see com.independentid.scim.backend.PersistenceProvider#getResource(com.independentid.scim.protocol.RequestCtx)
      */
@@ -511,7 +524,7 @@ public class MemoryProvider implements IScimProvider {
         if (id == null)
             throw new InvalidValueException("Missing resource identifier exception");
 
-        ScimResource res = this.mainMap.get(id);
+        ScimResource res = lookup(ctx.getResourceContainer(), id);
         if (res == null) return null;
 
         res.refreshVirtualAttrs();
@@ -687,10 +700,21 @@ public class MemoryProvider implements IScimProvider {
     @Override
     public ScimResponse delete(RequestCtx ctx) {
 
-        ScimResource res = this.mainMap.remove(ctx.getPathId());
+        ScimResource res = lookup(ctx.getResourceContainer(), ctx.getPathId());
 
         if (res == null)
             return new ScimResponse(ScimResponse.ST_NOTFOUND, null, null);
+        // A filter on the request (from the client or the access rules) must match before anything is removed.
+        if (ctx.getFilter() != null) {
+            res.refreshVirtualAttrs();
+            try {
+                if (!Filter.checkMatch(res, ctx))
+                    return new ScimResponse(ScimResponse.ST_NOTFOUND, null, null);
+            } catch (ScimException e) {
+                return new ScimResponse(e);
+            }
+        }
+        this.mainMap.remove(ctx.getPathId());
         // Retain the removed resource as the pre-image so event derivation (e.g. RISC
         // Account Purged) has subject material — ADR-0001. No extra backend read.
         ctx.setPreImageResource(res);

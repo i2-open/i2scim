@@ -26,6 +26,16 @@
       "actors" : [
         "role=enroller"
       ]
+    },
+    {
+      "path" : "/Users",
+      "name" : "Cleaners can delete temporary users",
+      "targetFilter" : "userType eq temp",
+      "targetAttrs" : "*",
+      "rights" : "delete",
+      "actors" : [
+        "role=cleaner"
+      ]
     }
   ]
 }
