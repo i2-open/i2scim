@@ -22,7 +22,7 @@ adapted to act as a gateway to internal proprietary identity APIs by implementin
 
 ## Recent Updates
 
-The published image is `independentid/i2scim-universal:<version>` (also tagged `latest`),
+The published image is `independentid/i2scim-universal:0.10.9` (also tagged `latest`),
 built for `linux/amd64` and `linux/arm64`.
 
 ### Release 0.10.9
