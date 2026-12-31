@@ -30,7 +30,12 @@ built for `linux/amd64` and `linux/arm64`.
 A security release. No configuration or API changes; upgrading from 0.10.8 is a drop-in image swap.
 All deployments should upgrade.
 
-* **Security:** hardening of HTTP Basic authentication handling.
+* **Security:** corrected password validation for internal users (users stored in SCIM). After
+  the credentials are received, the server validates the password against the user's record
+  with a SCIM filter comparison (`password eq <value>`). That comparison was built by passing
+  the value to the filter parser without quotes. It is now built directly, so the whole
+  password is always one value. Processing of the HTTP Basic `Authorization` header itself is
+  unchanged, as is the filter parser used for SCIM search requests.
 * **Security:** the image is rebuilt on a refreshed Chainguard JRE base, which clears the 3 High
   and 1 Low vulnerabilities reported against the 0.10.8 image. All were in the base OS glibc
   packages (CVE-2026-136270, CVE-2026-146837, CVE-2026-146838 and CVE-2026-145112). The image
