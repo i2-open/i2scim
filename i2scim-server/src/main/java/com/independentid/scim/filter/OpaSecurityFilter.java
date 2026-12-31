@@ -166,18 +166,16 @@ public class OpaSecurityFilter implements Filter {
 
             try {
                 String result = askPolicy(ctx);
-                if (result != null) {
-                    if (accessManager.filterRequestOpaAcis(ctx,result)) {
-                        chain.doFilter(request,response);
-                        return;
-                    }
-                    // Refused by policy: no further chain processing
-                    if (identity.isAnonymous() || ctx.isAnonymous())
-                        ((HttpServletResponse)response).setStatus(ScimResponse.ST_UNAUTHORIZED);
-                    else
-                        ((HttpServletResponse)response).setStatus(ScimResponse.ST_FORBIDDEN);
+                if (accessManager.filterRequestOpaAcis(ctx,result)) {
+                    chain.doFilter(request,response);
                     return;
                 }
+                // Refused by policy: no further chain processing
+                if (identity.isAnonymous() || ctx.isAnonymous())
+                    ((HttpServletResponse)response).setStatus(ScimResponse.ST_UNAUTHORIZED);
+                else
+                    ((HttpServletResponse)response).setStatus(ScimResponse.ST_FORBIDDEN);
+                return;
             } catch (IOException | ParseException e) {
                 logger.error("Error calling OpenPolicyAgent: "+e.getMessage(),e);
                 ((HttpServletResponse)response).setStatus(HttpServletResponse.SC_INTERNAL_SERVER_ERROR);
@@ -194,8 +192,8 @@ public class OpaSecurityFilter implements Filter {
     /**
      * Asks the policy about a request.
      * @param ctx The context of the request, or of one operation of a Bulk request.
-     * @return The answer, or null when the policy endpoint did not answer with status 200.
-     * @throws IOException    if the policy endpoint could not be reached or gave an empty answer.
+     * @return The answer.
+     * @throws IOException    if the policy endpoint could not be reached, or gave an error status or an empty answer.
      * @throws ParseException if the answer could not be read.
      */
     private String askPolicy(RequestCtx ctx) throws IOException, ParseException {
@@ -207,7 +205,7 @@ public class OpaSecurityFilter implements Filter {
         try (CloseableHttpResponse resp = opaClient.execute(post)) {
             if (resp.getCode() != HttpStatus.SC_OK) {
                 EntityUtils.consume(resp.getEntity());
-                return null;
+                throw new IOException("The policy endpoint answered with status " + resp.getCode() + ".");
             }
             HttpEntity entity = resp.getEntity();
             String result = (entity == null) ? "" : EntityUtils.toString(entity);
@@ -251,7 +249,7 @@ public class OpaSecurityFilter implements Filter {
                     }
                     opCtx.initFromBulk(bulkCtx, i);
                     String result = askPolicy(opCtx);
-                    if (result != null && accessManager.filterRequestOpaAcis(opCtx, result))
+                    if (accessManager.filterRequestOpaAcis(opCtx, result))
                         answers.put(i, opCtx.getAcis());
                 }
             } catch (IOException | ParseException e) {

@@ -365,7 +365,7 @@ public class AccessManager {
     private static boolean denyWithoutAcis(Operation op, AciSet set) {
         if (set != null)
             return false;
-        op.setCompletionError(new ForbiddenException("No access control policy was evaluated for this operation."));
+        markOpUnauthorized(op, "No access control policy was evaluated for this operation.");
         return true;
     }
 

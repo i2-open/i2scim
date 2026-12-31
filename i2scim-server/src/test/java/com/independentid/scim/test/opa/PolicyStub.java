@@ -45,6 +45,9 @@ public final class PolicyStub {
     /** Set with {@link #answer(String)}: the stub refuses a query for a delete and allows any other. */
     public static final String DENY_DELETES = "deny-deletes";
 
+    /** Set with {@link #answer(String)}: the stub answers any query with status 503. */
+    public static final String UNAVAILABLE = "unavailable";
+
     private static final String KEY_SERVER = "i2scim.test.policystub.server";
     private static final String KEY_PORT = "i2scim.test.policystub.port";
     private static final String KEY_ANSWER = "i2scim.test.policystub.answer";
@@ -103,7 +106,7 @@ public final class PolicyStub {
                         ? DENY : ALLOW;
             byte[] body = answer.getBytes(StandardCharsets.UTF_8);
             exchange.getResponseHeaders().add("Content-Type", "application/json");
-            exchange.sendResponseHeaders(200, body.length);
+            exchange.sendResponseHeaders(answer.equals(UNAVAILABLE) ? 503 : 200, body.length);
             try (OutputStream out = exchange.getResponseBody()) {
                 out.write(body);
             }

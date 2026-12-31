@@ -152,9 +152,14 @@ public class PolicyDecisionTest {
 
     /** Sends a Bulk request as root and returns the entries of its response. */
     JsonNode bulkEntries(String bulkRequest) throws Exception {
+        return bulkEntries(bulkRequest, root());
+    }
+
+    JsonNode bulkEntries(String bulkRequest, String authHeader) throws Exception {
         HttpPost post = new HttpPost(url("/Bulk"));
         post.setEntity(new StringEntity(bulkRequest, SCIM_JSON));
-        post.addHeader(HttpHeaders.AUTHORIZATION, root());
+        if (authHeader != null)
+            post.addHeader(HttpHeaders.AUTHORIZATION, authHeader);
         try (CloseableHttpResponse resp = TestUtils.executeRequest(post)) {
             assertThat(resp.getCode()).as("Bulk request").isEqualTo(HttpStatus.SC_OK);
             return JsonUtil.getJsonTree(EntityUtils.toString(resp.getEntity())).path("Operations");
@@ -229,5 +234,47 @@ public class PolicyDecisionTest {
 
         PolicyStub.start();
         assertThat(storedCount(down)).as("users stored while the policy endpoint was down").isEqualTo(0);
+    }
+
+    @Test
+    public void g_requestStopsWhenPolicyEndpointAnswersWithError() throws Exception {
+        String known = "opa.error." + RUN;
+        String anon = "opa.error.anon." + RUN;
+
+        PolicyStub.answer(PolicyStub.UNAVAILABLE);
+        assertThat(createUser(known, root())).as("create, authenticated caller")
+                .isEqualTo(HttpStatus.SC_INTERNAL_SERVER_ERROR);
+        assertThat(createUser(anon, null)).as("create, anonymous caller")
+                .isEqualTo(HttpStatus.SC_INTERNAL_SERVER_ERROR);
+
+        assertThat(storedCount(known)).as("users stored by the authenticated create").isEqualTo(0);
+        assertThat(storedCount(anon)).as("users stored by the anonymous create").isEqualTo(0);
+    }
+
+    @Test
+    public void h_bulkStopsWhenPolicyEndpointAnswersWithError() throws Exception {
+        String user = "opa.bulk.error." + RUN;
+
+        PolicyStub.answer(PolicyStub.UNAVAILABLE);
+        HttpPost post = new HttpPost(url("/Bulk"));
+        post.setEntity(new StringEntity(bulkRequest(0, bulkCreate(user)), SCIM_JSON));
+        assertThat(status(post, root())).as("Bulk request").isEqualTo(HttpStatus.SC_INTERNAL_SERVER_ERROR);
+
+        assertThat(storedCount(user)).as("users stored by the Bulk create").isEqualTo(0);
+    }
+
+    @Test
+    public void i_anonymousBulkOperationIsRefusedAsUnauthorized() throws Exception {
+        String kept = "opa.anon.kept." + RUN;
+        String added = "opa.anon.added." + RUN;
+        String keptPath = createdUserPath(kept);
+
+        PolicyStub.answer(PolicyStub.DENY_DELETES);
+        JsonNode entries = bulkEntries(bulkRequest(0, bulkCreate(added), bulkDelete(keptPath)), null);
+
+        assertThat(entries.size()).as("entries").isEqualTo(2);
+        assertThat(entries.path(0).path("status").asText()).as("status of the create").isEqualTo("201");
+        assertThat(entries.path(1).path("status").asText()).as("status of the delete").isEqualTo("401");
+        assertThat(storedCount(kept)).as("users left by the refused delete").isEqualTo(1);
     }
 }
