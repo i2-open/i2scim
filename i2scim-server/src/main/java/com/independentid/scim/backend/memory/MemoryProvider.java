@@ -420,7 +420,7 @@ public class MemoryProvider implements IScimProvider {
                             if (reqFilter != null && !Filter.checkMatch(res,ctx))
                                 continue;
 
-                            results.add(res); // return raw copy to trigger virtual values
+                            results.add(readCopy(res)); // a copy, so response filtering leaves the stored resource alone
                         } else
                             break;
                     }
@@ -432,7 +432,7 @@ public class MemoryProvider implements IScimProvider {
                                 res.refreshVirtualAttrs();
                                 if (reqFilter != null && !Filter.checkMatch(res,ctx))
                                     continue;
-                                results.add(res); // return raw copy to trigger virtual values
+                                results.add(readCopy(res)); // a copy, so response filtering leaves the stored resource alone
                             }
                         }
                 }
@@ -444,7 +444,7 @@ public class MemoryProvider implements IScimProvider {
                     ScimResource candidate = this.mainMap.get(id);
                     candidate.refreshVirtualAttrs();
                     if (reqFilter.isMatch(candidate)) {
-                        results.add(candidate);// return raw copy to trigger virtual values and protected stored values
+                        results.add(readCopy(candidate)); // a copy, so response filtering leaves the stored resource alone
                     }
                     if (results.size() > maxResults)
                         break;
@@ -464,6 +464,10 @@ public class MemoryProvider implements IScimProvider {
         if (res != null && res.checkGetPreConditionFail(ctx))
             return new ScimResponse(ScimResponse.ST_NOTMODIFIED, null, null);
 
+        // The response is filtered for the requester, so it is built on a copy of the stored resource.
+        if (res != null)
+            res = readCopy(res);
+
         // if this is a get of a specific resource return the object
         if (res != null && ctx.hasNoClientFilter()) {
             if (ctx.getFilter() != null) {
@@ -482,6 +486,20 @@ public class MemoryProvider implements IScimProvider {
         else
             return new ListResponse(ctx, maxResults);  // return an empty response
 
+    }
+
+    /**
+     * Copies a stored resource for use in a response, so that response processing never touches the stored one.
+     * Internal resource kinds (persisted state, transaction records) are returned as they are.
+     */
+    private ScimResource readCopy(ScimResource res) throws ScimException {
+        if (res.getClass() != ScimResource.class)
+            return res;
+        try {
+            return res.copy(null);
+        } catch (ParseException e) {
+            throw new InternalException("Unexpected parsing error: " + e.getMessage(), e);
+        }
     }
 
     /* (non-Javadoc)
