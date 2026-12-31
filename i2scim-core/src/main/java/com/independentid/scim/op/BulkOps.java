@@ -392,10 +392,18 @@ public class BulkOps extends Operation implements IBulkIdResolver {
 		// Every operation is checked before the first one runs. When the operations refused by an access rule are enough
 		// to reach the error limit, none of the others is run or reported.
 		List<Operation> refused = new ArrayList<>();
+		boolean canRun = false;
 		for (Operation op : this.ops) {
 			op.prepare();
 			if (isRefused(op))
 				refused.add(op);
+			else if (!(op instanceof InvalidBulkOperation))
+				canRun = true;
+		}
+		// With no operation it may perform, an anonymous request is asked to authenticate as a whole.
+		if (!canRun && !refused.isEmpty() && getRequestCtx().isAnonymous()) {
+			setCompletionError(new UnauthorizedException("No operation in the request is allowed without authentication."));
+			return;
 		}
 		boolean limitReached = this.failOnErrors > 0 && refused.size() >= this.failOnErrors;
 

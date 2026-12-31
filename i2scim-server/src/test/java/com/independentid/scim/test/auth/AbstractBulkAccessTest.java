@@ -283,4 +283,66 @@ public abstract class AbstractBulkAccessTest extends AccessTestSupport {
         assertThat(ops.get(1).path("status").asText()).as("patch status").isEqualTo("400");
         assertThat(readAsRoot(groupUrl).path("members").size()).as("group members").isEqualTo(0);
     }
+
+    @Test
+    public void n_pathWithNoRuleForTheActor() throws Exception {
+        JsonNode ops = bulk(emma(), "{\"method\":\"POST\",\"path\":\"/Groups\",\"bulkId\":\"g1\",\"data\":{"
+                + "\"schemas\":[\"urn:ietf:params:scim:schemas:core:2.0:Group\"],\"displayName\":\"Emma Group\"}}");
+
+        assertThat(ops.size()).as("one entry").isEqualTo(1);
+        assertThat(ops.get(0).path("status").asText()).as("create status").isEqualTo("403");
+        JsonNode found = readAsRoot(url("/Groups?filter="
+                + URLEncoder.encode("displayName eq \"Emma Group\"", StandardCharsets.UTF_8)));
+        assertThat(found.path("totalResults").asInt()).as("nothing is created").isEqualTo(0);
+    }
+
+    @Test
+    public void o_createStoresOnlyAllowedAttributes() throws Exception {
+        JsonNode ops = bulk(emma(), createUserOp("o1", "narrowed",
+                "\"displayName\":\"Narrowed\",\"title\":\"Chief\",\"roles\":[{\"value\":\"admin\"}]"));
+
+        assertThat(ops.get(0).path("status").asText()).as("create status").isEqualTo("201");
+        JsonNode stored = findUser("narrowed").path("Resources").path(0);
+        assertThat(stored.path("displayName").asText()).isEqualTo("Narrowed");
+        assertThat(stored.has("title")).as("title is stored").isFalse();
+        assertThat(stored.has("roles")).as("roles are stored").isFalse();
+    }
+
+    @Test
+    public void p_putChangesOnlyAllowedAttributes() throws Exception {
+        String putUrl = createUser("\"userName\":\"putlimited\",\"displayName\":\"Before\",\"title\":\"Engineer\"");
+
+        JsonNode ops = bulk(edgar(), changeOp("PUT", putUrl, "{\"schemas\":[\"" + USER_SCHEMA
+                + "\"],\"userName\":\"putlimited\",\"displayName\":\"After\",\"title\":\"Chief\"}"));
+
+        assertThat(ops.get(0).path("status").asText()).as("put status").isEqualTo("200");
+        JsonNode stored = readAsRoot(putUrl);
+        assertThat(stored.path("displayName").asText()).isEqualTo("After");
+        assertThat(stored.path("title").asText()).as("title after PUT").isEqualTo("Engineer");
+    }
+
+    @Test
+    public void q_patchByPathToAttributeNotAllowed() throws Exception {
+        String patchUrl = createUser("\"userName\":\"patchlimited\",\"displayName\":\"Before\",\"title\":\"Engineer\"");
+        JsonNode before = readAsRoot(patchUrl);
+
+        JsonNode ops = bulk(edgar(), changeOp("PATCH", patchUrl, "{\"schemas\":[\"" + PATCH_SCHEMA + "\"],"
+                + "\"Operations\":[{\"op\":\"replace\",\"path\":\"displayName\",\"value\":\"After\"},"
+                + "{\"op\":\"replace\",\"path\":\"title\",\"value\":\"Chief\"}]}"));
+
+        assertThat(ops.get(0).path("status").asText()).as("patch status").isEqualTo("403");
+        assertThat(readAsRoot(patchUrl)).as("record after the refused PATCH").isEqualTo(before);
+    }
+
+    @Test
+    public void r_anonymousRequestWithNothingAllowed() throws Exception {
+        String keptUrl = createUser("\"userName\":\"keptfromanonymous\"");
+
+        Result res = post(url("/Bulk"), null, "{\"schemas\":[\"" + BULK_SCHEMA + "\"],\"Operations\":["
+                + createUserOp("r1", "anonmade", "") + "," + changeOp("DELETE", keptUrl, null) + "]}");
+
+        assertThat(res.status).as("anonymous bulk request").isEqualTo(HttpStatus.SC_UNAUTHORIZED);
+        assertThat(findUser("anonmade").path("totalResults").asInt()).as("nothing is created").isEqualTo(0);
+        assertThat(get(keptUrl, root()).status).as("delete target").isEqualTo(HttpStatus.SC_OK);
+    }
 }
