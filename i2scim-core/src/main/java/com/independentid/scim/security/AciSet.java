@@ -16,6 +16,7 @@
 
 package com.independentid.scim.security;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.independentid.scim.op.*;
 import com.independentid.scim.protocol.Filter;
@@ -23,6 +24,7 @@ import com.independentid.scim.protocol.JsonPatchOp;
 import com.independentid.scim.protocol.RequestCtx;
 import com.independentid.scim.resource.ScimResource;
 import com.independentid.scim.schema.Attribute;
+import com.independentid.scim.schema.Schema;
 import com.independentid.scim.schema.SchemaManager;
 import io.quarkus.security.identity.SecurityIdentity;
 import org.slf4j.Logger;
@@ -359,16 +361,39 @@ public class AciSet {
             Iterator<JsonPatchOp> iter = op.getPatchRequest().iterator();
             while (iter.hasNext()) {
                 JsonPatchOp pop = iter.next();
-                if (pop.path == null) {  // Path omitted cases mean value contains top-level attributes.
+                if (pop.path == null || pop.path.isEmpty()) {  // Path omitted or empty: value contains top-level attributes.
                     if (pop.jsonValue == null)
                         continue;  // probably invalid, we will allow to fail later
-                    Iterator<String> fiter = pop.jsonValue.fieldNames();
+                    // Fields are removed below, so iterate over a snapshot of the names.
+                    List<String> fields = new ArrayList<>();
+                    pop.jsonValue.fieldNames().forEachRemaining(fields::add);
+                    Iterator<String> fiter = fields.iterator();
                     boolean invalid = false;
                     while (fiter.hasNext()) {
                         String field = fiter.next();
                         Attribute attr = schemaManager.findAttribute(field,ctx);
-                        if (attr == null)
+                        if (attr == null) {
+                            // An extension schema key holds attributes of its own: check each of them.
+                            Schema ext = schemaManager.getSchemaById(field);
+                            JsonNode extNode = pop.jsonValue.get(field);
+                            if (ext != null && extNode instanceof ObjectNode) {
+                                ObjectNode extValues = (ObjectNode) extNode;
+                                List<String> extFields = new ArrayList<>();
+                                extValues.fieldNames().forEachRemaining(extFields::add);
+                                for (String extField : extFields) {
+                                    Attribute extAttr = ext.getAttribute(extField);
+                                    if (extAttr != null && isAttributeNotAllowed(extAttr))
+                                        extValues.remove(extField);
+                                }
+                                if (extValues.isEmpty() && pop.jsonValue instanceof ObjectNode) {
+                                    ObjectNode onode = (ObjectNode) pop.jsonValue;
+                                    onode.remove(field);
+                                    if (onode.isEmpty())
+                                        return false;
+                                }
+                            }
                             continue;  //undefined attribute, ignore it for now
+                        }
                         if (isAttributeNotAllowed(attr)) {
                             if (pop.jsonValue instanceof ObjectNode) {
                                 ObjectNode onode = (ObjectNode) pop.jsonValue;

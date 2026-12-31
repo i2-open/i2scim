@@ -1,0 +1,81 @@
+/*
+ * Copyright 2026.  Independent Identity Incorporated
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.independentid.scim.test.auth;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import org.apache.hc.core5.http.HttpStatus;
+import org.junit.jupiter.api.MethodOrderer;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.TestMethodOrder;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+/**
+ * PATCH under an access rule that names the attributes an actor may modify. Subclasses bind a backend through their
+ * {@code @TestProfile}.
+ */
+@TestMethodOrder(MethodOrderer.MethodName.class)
+public abstract class AbstractPatchAttributeRuleTest extends AccessTestSupport {
+
+    static final String ALICE_PWD = "SuperSecret-123";
+
+    static final String ENTERPRISE_SCHEMA = "urn:ietf:params:scim:schemas:extension:enterprise:2.0:User";
+
+    static String aliceUrl = null;
+
+    @Test
+    public void a_createUser() throws Exception {
+        testUtils.resetProvider(true);
+
+        aliceUrl = createUser("\"userName\":\"alice\",\"password\":\"" + ALICE_PWD + "\","
+                + "\"displayName\":\"Alice A\",\"title\":\"Engineer\",\"active\":true");
+    }
+
+    @Test
+    public void b_patchWithoutPathWritesOnlyAllowedAttributes() throws Exception {
+        // aciSecurityTest.json: a user may modify displayName, emails, nickName, addresses and phoneNumbers of self.
+        Result res = patch(aliceUrl, basic("alice", ALICE_PWD),
+                "{\"op\":\"replace\",\"value\":{\"active\":false,\"displayName\":\"Alice B\"}}");
+        assertThat(res.status).as("alice patches her own record").isEqualTo(HttpStatus.SC_OK);
+
+        JsonNode stored = readAsRoot(aliceUrl);
+        assertThat(stored.path("displayName").asText()).as("displayName after PATCH").isEqualTo("Alice B");
+        assertThat(stored.path("active").asBoolean(false)).as("active after PATCH").isTrue();
+    }
+
+    @Test
+    public void c_patchWithEmptyPathWritesOnlyAllowedAttributes() throws Exception {
+        Result res = patch(aliceUrl, basic("alice", ALICE_PWD),
+                "{\"op\":\"replace\",\"path\":\"\",\"value\":{\"active\":false,\"displayName\":\"Alice C\"}}");
+        assertThat(res.status).as("alice patches her own record").isEqualTo(HttpStatus.SC_OK);
+
+        JsonNode stored = readAsRoot(aliceUrl);
+        assertThat(stored.path("displayName").asText()).as("displayName after PATCH").isEqualTo("Alice C");
+        assertThat(stored.path("active").asBoolean(false)).as("active after PATCH").isTrue();
+    }
+
+    @Test
+    public void d_patchWithoutPathLeavesExtensionAttributesNotAllowed() throws Exception {
+        Result res = patch(aliceUrl, basic("alice", ALICE_PWD),
+                "{\"op\":\"replace\",\"value\":{\"" + ENTERPRISE_SCHEMA + "\":{\"department\":\"Finance\"},"
+                        + "\"displayName\":\"Alice D\"}}");
+        assertThat(res.status).as("alice patches her own record").isEqualTo(HttpStatus.SC_OK);
+
+        JsonNode stored = readAsRoot(aliceUrl);
+        assertThat(stored.path("displayName").asText()).as("displayName after PATCH").isEqualTo("Alice D");
+        assertThat(stored.path(ENTERPRISE_SCHEMA).has("department")).as("department after PATCH").isFalse();
+    }
+}
