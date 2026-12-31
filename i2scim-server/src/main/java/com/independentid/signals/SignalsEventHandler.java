@@ -15,6 +15,7 @@
 
 package com.independentid.signals;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import com.independentid.scim.backend.BackendException;
 import com.independentid.scim.backend.BackendHandler;
 import com.independentid.scim.core.ConfigMgr;
@@ -442,6 +443,12 @@ public class SignalsEventHandler implements IEventHandler {
         if (txn instanceof SecurityEventToken) {
             SecurityEventToken event = (SecurityEventToken) txn;
             String jti = event.getJti();
+            String refusal = checkIssuerAndAudience(event);
+            if (refusal != null) {
+                logger.warn("Received SET jti={} not applied: {}", jti, refusal);
+                recordAck(this.pendingAckStore, ssfClient.getPollStream(), jti);
+                return;
+            }
             Operation op = mapper.MapSetToOperation(event, configMgr.getSchemaManager());
             if (logger.isDebugEnabled())
                 logger.debug("\tReceived SCIM Event:\n" + event.toPrettyString());
@@ -474,6 +481,39 @@ public class SignalsEventHandler implements IEventHandler {
             pool.addJobAndWait(op);
             recordAck(this.pendingAckStore, ssfClient.getPollStream(), jti);
         }
+    }
+
+    /**
+     * Compares a received event with the issuer and audience configured for the receive stream. A setting left at its default is
+     * not compared.
+     *
+     * @return null when the event is acceptable, otherwise the reason it is not.
+     */
+    private String checkIssuerAndAudience(SecurityEventToken event) {
+        if (isConfigured(configProps.rcvIss)) {
+            JsonNode iss = event.toJsonNode().get("iss");
+            if (iss == null || !configProps.rcvIss.equals(iss.asText()))
+                return "issuer does not match scim.signals.rcv.iss";
+        }
+        if (isConfigured(configProps.rcvAud) && !hasConfiguredAudience(event.toJsonNode().get("aud")))
+            return "audience does not match scim.signals.rcv.aud";
+        return null;
+    }
+
+    /** An event may name one audience or several, and so may the setting (comma separated). One in common is enough. */
+    private boolean hasConfiguredAudience(JsonNode aud) {
+        if (aud == null) return false;
+        for (String wanted : configProps.rcvAud.split(",")) {
+            if (aud.isTextual() && wanted.trim().equals(aud.asText())) return true;
+            for (JsonNode item : aud) {
+                if (wanted.trim().equals(item.asText())) return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean isConfigured(String value) {
+        return value != null && !value.isBlank() && !"DEFAULT".equals(value);
     }
 
     public FifoCache<Operation> getSendErrorOps() { return sendErrorOps; }
