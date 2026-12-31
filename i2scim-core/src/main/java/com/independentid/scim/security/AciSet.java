@@ -321,6 +321,15 @@ public class AciSet {
                         && !isAttrSetAllowed(filterAttrs))
                     return false;
             }
+            // Attributes a search is sorted on are checked as the filter attributes are.
+            String sortBy = ctx.getSortBy();
+            if (sortBy != null && right.equals(AccessControl.Rights.search)) {
+                for (String name : sortBy.split(",")) {
+                    Attribute attr = ctx.getSchemaMgr().findAttribute(name, ctx);
+                    if (attr != null && isAttributeNotAllowed(attr))
+                        return false;
+                }
+            }
             List<Filter> tfilters = getTargetFilters(getAcis());
             if (!tfilters.isEmpty())
                 // There are target filters that must be applied. Modify the request context with the targetFilter values.
