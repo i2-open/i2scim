@@ -86,13 +86,13 @@ An ACI is an Access Control Instruction expressed as a JSON object that has the 
 4. For `read`, `create`, `modify` (PUT or PATCH), `targetAttr` clauses may silently limit what may be changed or 
    added with the `targetattrs` parameter. In such cases, the unauthorized attributes are ignored and the operation may 
    proceed assuming the result matches resource schema restrictions (e.g. has values for required attributes). Note 
-   that for PATCH requests, a specific `modify` will return 'Unauthorized' if the modified 
-   attribute is not allowed.
+   that for PATCH requests, an operation whose `path` names an attribute that is not allowed refuses the whole request
+   with HTTP Status 403 (Forbidden), or 401 (Unauthorized) when the request is anonymous.
 5. `targetFilter` processing:  For a SCIM Create, targetFilter is applied to the new resource to be created. For all
    other operations, the filter is applied to the existing resource before the operation. When no objects match the
    targetFilter, a NotFound error is thrown.
 6. When a SCIM `filter` parameter is specified and no `search` right is allowed for the path, the server will 
-   return 'Unauthorized' or HTTP Status 404.
+   return HTTP Status 403 (Forbidden), or 401 (Unauthorized) when the request is anonymous.
 
 The server reads ACI configuration from a JSON file specified by the system property `scim.security.acis.path`. The
 default location is `schema/acis.json`.

@@ -154,4 +154,46 @@ public abstract class AbstractPatchAttributeRuleTest extends AccessTestSupport {
 
         assertThat(readAsRoot(aliceUrl)).as("record after the refused PATCH").isEqualTo(before);
     }
+
+    @Test
+    public void k_refusalStatusFollowsTheCaller() throws Exception {
+        JsonNode before = readAsRoot(aliceUrl);
+        String operations = "{\"op\":\"replace\",\"path\":\"displayName\",\"value\":\"Alice K\"},"
+                + "{\"op\":\"replace\",\"path\":\"active\",\"value\":false}";
+
+        assertThat(patch(aliceUrl, null, operations).status).as("anonymous PATCH")
+                .isEqualTo(HttpStatus.SC_UNAUTHORIZED);
+
+        Result res = patch(aliceUrl, basic("alice", ALICE_PWD), operations);
+        assertThat(res.status).as("PATCH by alice").isEqualTo(HttpStatus.SC_FORBIDDEN);
+        assertThat(res.body == null || !res.body.has("scimType")).as("refusal has no scimType").isTrue();
+
+        assertThat(readAsRoot(aliceUrl)).as("record after the refused PATCH requests").isEqualTo(before);
+    }
+
+    @Test
+    public void l_undefinedPathIsRefusedForEveryActor() throws Exception {
+        JsonNode before = readAsRoot(aliceUrl);
+
+        Result res = patch(aliceUrl, root(), "{\"op\":\"replace\",\"path\":\"shoeSize\",\"value\":\"9\"}");
+        assertThat(res.status).as("PATCH by root").isEqualTo(HttpStatus.SC_BAD_REQUEST);
+        assertThat(res.body.path("scimType").asText()).as("scimType of the refusal").isEqualTo("invalidPath");
+
+        assertThat(readAsRoot(aliceUrl)).as("record after the refused PATCH").isEqualTo(before);
+    }
+
+    @Test
+    public void m_undefinedPathBesideValidOneChangesNothing() throws Exception {
+        JsonNode before = readAsRoot(aliceUrl);
+        String operations = "{\"op\":\"replace\",\"path\":\"displayName\",\"value\":\"Alice M\"},"
+                + "{\"op\":\"replace\",\"path\":\"shoeSize\",\"value\":\"9\"}";
+
+        for (String actor : new String[]{basic("alice", ALICE_PWD), root()}) {
+            Result res = patch(aliceUrl, actor, operations);
+            assertThat(res.status).as("PATCH with one undefined path").isEqualTo(HttpStatus.SC_BAD_REQUEST);
+            assertThat(res.body.path("scimType").asText()).as("scimType of the refusal").isEqualTo("invalidPath");
+        }
+
+        assertThat(readAsRoot(aliceUrl)).as("record after the refused PATCH requests").isEqualTo(before);
+    }
 }
