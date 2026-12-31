@@ -142,4 +142,16 @@ public abstract class AbstractPatchAttributeRuleTest extends AccessTestSupport {
         assertThat(stored.path("emails").path(0).path("value").asText()).as("email after PATCH")
                 .isEqualTo("alice.i@example.com");
     }
+
+    @Test
+    public void j_patchByPathToUndefinedAttributeIsRefused() throws Exception {
+        JsonNode before = readAsRoot(aliceUrl);
+
+        Result res = patch(aliceUrl, basic("alice", ALICE_PWD),
+                "{\"op\":\"replace\",\"path\":\"shoeSize\",\"value\":\"9\"}");
+        assertThat(res.status).as("PATCH with a path that names no attribute").isEqualTo(HttpStatus.SC_BAD_REQUEST);
+        assertThat(res.body.path("scimType").asText()).as("scimType of the refusal").isEqualTo("invalidPath");
+
+        assertThat(readAsRoot(aliceUrl)).as("record after the refused PATCH").isEqualTo(before);
+    }
 }
