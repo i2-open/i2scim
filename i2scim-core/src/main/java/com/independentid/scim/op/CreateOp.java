@@ -24,7 +24,10 @@ import com.independentid.scim.core.err.NotFoundException;
 import com.independentid.scim.core.err.ScimException;
 import com.independentid.scim.protocol.RequestCtx;
 import com.independentid.scim.protocol.ResourceResponse;
+import com.independentid.scim.protocol.ScimParams;
+import com.independentid.scim.resource.Meta;
 import com.independentid.scim.resource.ScimResource;
+import com.independentid.scim.schema.Attribute;
 import com.independentid.scim.schema.ResourceType;
 import com.independentid.scim.serializer.JsonUtil;
 import jakarta.servlet.http.HttpServletRequest;
@@ -33,6 +36,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.text.ParseException;
+import java.util.ArrayList;
 
 /**
  * @author pjdhunt
@@ -95,9 +99,15 @@ public class CreateOp extends Operation implements IBulkOp {
             newResource = new ScimResource(schemaManager, node, null, getResourceType().getTypePath());
             if (!ctx.isReplicaOp()) {
                 newResource.setId(null); // ignore inbound identifiers (unless via replication).
-                // The creation time is set by the server (unless via replication).
-                if (newResource.getMeta() != null)
-                    newResource.getMeta().setCreatedDate(null);
+                // Meta and all other read-only attributes are set by the server (unless via replication).
+                Meta meta = new Meta();
+                meta.setResourceType(newResource.getResourceType());
+                meta.setCreatedDate(null); // set when the resource is stored
+                newResource.setMeta(meta);
+                for (Attribute attr : new ArrayList<>(newResource.getAttributesPresent()))
+                    if (Attribute.MUTABILITY_readOnly.equals(attr.getMutability())
+                            && !ScimParams.ATTR_META.equals(attr.getName()))
+                        newResource.removeValue(attr);
             }
         } catch (ScimException | ParseException e) {
             ScimException se;

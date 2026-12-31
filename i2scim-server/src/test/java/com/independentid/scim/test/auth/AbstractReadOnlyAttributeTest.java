@@ -90,4 +90,29 @@ public abstract class AbstractReadOnlyAttributeTest extends AccessTestSupport {
                 .isNotEmpty()
                 .isEqualTo(before.path("meta").path("created").asText());
     }
+
+    @Test
+    public void e_createIgnoresReadOnlyValues() throws Exception {
+        String erinUrl = createUser("\"userName\":\"erin\",\"displayName\":\"Erin A\","
+                + "\"groups\":[{\"value\":\"client-group\",\"display\":\"Client Group\"}],"
+                + "\"meta\":{\"revisions\":[{\"value\":\"client-revision\",\"date\":\"" + CLIENT_CREATED + "\"}]}");
+
+        JsonNode stored = readAsRoot(erinUrl);
+        assertThat(stored.path("displayName").asText()).as("displayName after create").isEqualTo("Erin A");
+        assertThat(stored.toString()).as("record after create")
+                .doesNotContain("client-group")
+                .doesNotContain("client-revision");
+    }
+
+    @Test
+    public void f_patchWithoutPathIgnoresReadOnlyValues() throws Exception {
+        Result res = patch(carolUrl, root(),
+                "{\"op\":\"add\",\"value\":{\"displayName\":\"Carol F\","
+                        + "\"groups\":[{\"value\":\"client-group\",\"display\":\"Client Group\"}]}}");
+        assertThat(res.status).as("PATCH without a path").isEqualTo(HttpStatus.SC_OK);
+
+        JsonNode stored = readAsRoot(carolUrl);
+        assertThat(stored.path("displayName").asText()).as("displayName after PATCH").isEqualTo("Carol F");
+        assertThat(stored.toString()).as("record after PATCH").doesNotContain("client-group");
+    }
 }

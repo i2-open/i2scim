@@ -168,7 +168,9 @@ public class SignalsEventMapperTest {
                 ArrayNode anode = (ArrayNode) attrsNode;
                 String valsString = anode.toPrettyString() + anode.size();
                 logger.info(valsString);
-                assertThat(anode.size()).isEqualTo(26);
+                // The groups value of the test user is read-only and was left out when the user was created.
+                assertThat(valsString).doesNotContain("groups");
+                assertThat(anode.size()).isEqualTo(25);
             } catch (MalformedClaimException e) {
                 fail(e.getMessage());
             }

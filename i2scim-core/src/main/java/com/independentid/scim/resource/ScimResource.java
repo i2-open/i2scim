@@ -422,13 +422,22 @@ public class ScimResource implements IResourceModifier, IBulkIdTarget {
             this.externalId = item.asText();
         }
 
-        parseAttributes(node, true, false);
+        parseAttributes(node, true, true);
 
         // Calculate the hash if the underlying provider didn't already do it.
         if (this.meta != null && this.meta.getVersion() == null)
             this.meta.setVersion(this.calcVersionHash());
     }
 
+    /**
+     * Reads attribute values from a JSON node into this resource.
+     * @param node             The JSON node holding the attributes.
+     * @param isReplace        true if the values replace those present, false if they are added to them.
+     * @param ignoreMutability true to read every attribute (e.g. a stored record), false to leave out read-only ones.
+     * @throws ConflictException may be thrown by ValueUtil parser
+     * @throws SchemaException   may be thrown by ValueUtil parser
+     * @throws ParseException    may be thrown by ValueUtil parser
+     */
     public void parseAttributes(JsonNode node, boolean isReplace, boolean ignoreMutability) throws ConflictException, SchemaException, ParseException {
 
         // Look for all the core schema vals
@@ -454,7 +463,7 @@ public class ScimResource implements IResourceModifier, IBulkIdTarget {
             }
             //if it is an extension object, process it
             if (field.startsWith(ScimResource.SCHEMA_EXT_PREFIX) || exts.contains(field)) {
-                processExtension(type, field, node);
+                processExtension(type, field, node, ignoreMutability);
                 continue;
             }
             //else process as attribute
@@ -464,6 +473,7 @@ public class ScimResource implements IResourceModifier, IBulkIdTarget {
             //create a virtual attribute to allow undefined attributes.
             //If an attribute is undefined, it is skipped.
             if (attr == null) continue;
+            if (!ignoreMutability && Attribute.MUTABILITY_readOnly.equals(attr.getMutability())) continue;
 
             processAttribute(this.coreAttrVals, attr, node, isReplace);
 
@@ -478,7 +488,7 @@ public class ScimResource implements IResourceModifier, IBulkIdTarget {
         return attrname;
     }
 
-    protected void processExtension(ResourceType type, String extensionId, JsonNode parent) throws SchemaException, ParseException, ConflictException {
+    protected void processExtension(ResourceType type, String extensionId, JsonNode parent, boolean ignoreMutability) throws SchemaException, ParseException, ConflictException {
 
         Schema eSchema = smgr.getSchemaById(extensionId);
         if (eSchema == null)
@@ -495,8 +505,11 @@ public class ScimResource implements IResourceModifier, IBulkIdTarget {
             return; // skip optional missing schema
 
         ExtensionValues ext = this.extAttrVals.get(extensionId);
-        if (ext == null)
+        if (ext == null) {
             ext = new ExtensionValues(eSchema, extNode, this.idResolver);
+            if (!ignoreMutability)
+                ext.getValueMap().keySet().removeIf(attr -> Attribute.MUTABILITY_readOnly.equals(attr.getMutability()));
+        }
         if (ext.getSize() > 0) {
             this.extAttrVals.put(extensionId, ext);
             this.attrsInUse.addAll(ext.getAttributeSet());
