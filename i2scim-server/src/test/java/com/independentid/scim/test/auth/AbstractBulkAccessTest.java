@@ -72,8 +72,23 @@ public abstract class AbstractBulkAccessTest extends AccessTestSupport {
 
     /** A bulk operation on the resource at a url; data is its JSON value, or null for none. */
     String changeOp(String method, String resourceUrl, String data) {
-        String path = resourceUrl.substring(resourceUrl.indexOf("/Users/"));
+        int start = resourceUrl.contains("/Groups/") ? resourceUrl.indexOf("/Groups/") : resourceUrl.indexOf("/Users/");
+        String path = resourceUrl.substring(start);
         return "{\"method\":\"" + method + "\",\"path\":\"" + path + "\"" + (data == null ? "" : ",\"data\":" + data) + "}";
+    }
+
+    /** Creates a group with no members as root and returns its URL. */
+    String createGroup(String displayName) throws Exception {
+        Result res = post(url("/Groups"), root(), "{\"schemas\":[\"urn:ietf:params:scim:schemas:core:2.0:Group\"],"
+                + "\"displayName\":\"" + displayName + "\"}");
+        assertThat(res.status).as("create group").isEqualTo(HttpStatus.SC_CREATED);
+        return url("/Groups/" + res.body.path("id").asText());
+    }
+
+    /** A bulk PATCH adding one member to a group. */
+    String addMemberOp(String groupUrl, String member) {
+        return changeOp("PATCH", groupUrl, "{\"schemas\":[\"" + PATCH_SCHEMA + "\"],\"Operations\":[{\"op\":\"add\","
+                + "\"path\":\"members\",\"value\":[{\"value\":\"" + member + "\"}]}]}");
     }
 
     /** The users stored under a user name, read as root. */
@@ -226,5 +241,46 @@ public abstract class AbstractBulkAccessTest extends AccessTestSupport {
         assertThat(ops.get(1).path("status").asText()).as("conflict status").isEqualTo("409");
         assertThat(findUser("beforeconflict").path("totalResults").asInt()).isEqualTo(1);
         assertThat(findUser("afterconflict").path("totalResults").asInt()).as("not reached").isEqualTo(0);
+    }
+
+    @Test
+    public void k_deniedOperationWithReference() throws Exception {
+        String groupUrl = createGroup("Closed Group");
+
+        JsonNode ops = bulk(emma(), createUserOp("u1", "referred", ""), addMemberOp(groupUrl, "bulkId:u1"));
+
+        assertThat(ops.size()).as("two entries").isEqualTo(2);
+        assertThat(ops.get(0).path("status").asText()).as("create status").isEqualTo("201");
+        assertThat(ops.get(1).path("status").asText()).as("patch status").isEqualTo("403");
+        assertThat(findUser("referred").path("totalResults").asInt()).as("user is stored").isEqualTo(1);
+        assertThat(readAsRoot(groupUrl).path("members").size()).as("group members").isEqualTo(0);
+    }
+
+    @Test
+    public void l_allowedOperationWithReference() throws Exception {
+        String groupUrl = createGroup("Open Group");
+
+        JsonNode ops = bulk(edgar(), createUserOp("u1", "joined", ""), addMemberOp(groupUrl, "bulkId:u1"));
+
+        assertThat(ops.size()).as("two entries").isEqualTo(2);
+        assertThat(ops.get(0).path("status").asText()).as("create status").isEqualTo("201");
+        assertThat(ops.get(1).path("status").asText()).as("patch status").isEqualTo("200");
+        String userId = findUser("joined").path("Resources").get(0).path("id").asText();
+        assertThat(userId).as("user id").isNotEmpty();
+        JsonNode members = readAsRoot(groupUrl).path("members");
+        assertThat(members.size()).as("group members").isEqualTo(1);
+        assertThat(members.get(0).path("value").asText()).as("member value").isEqualTo(userId);
+    }
+
+    @Test
+    public void m_undefinedReference() throws Exception {
+        String groupUrl = createGroup("Untouched Group");
+
+        JsonNode ops = bulk(edgar(), createUserOp("u1", "unrelated", ""), addMemberOp(groupUrl, "bulkId:nosuch"));
+
+        assertThat(ops.size()).as("two entries").isEqualTo(2);
+        assertThat(ops.get(0).path("status").asText()).as("create status").isEqualTo("201");
+        assertThat(ops.get(1).path("status").asText()).as("patch status").isEqualTo("400");
+        assertThat(readAsRoot(groupUrl).path("members").size()).as("group members").isEqualTo(0);
     }
 }

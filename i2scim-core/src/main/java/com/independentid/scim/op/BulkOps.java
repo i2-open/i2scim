@@ -16,6 +16,9 @@
 package com.independentid.scim.op;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ArrayNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.fasterxml.jackson.databind.node.TextNode;
 import com.independentid.scim.core.err.ConflictException;
 import com.independentid.scim.core.err.ForbiddenException;
 import com.independentid.scim.core.err.InvalidValueException;
@@ -399,6 +402,7 @@ public class BulkOps extends Operation implements IBulkIdResolver {
 			if (!op.isDone()) {
 				OpStat stat = op.getStats();
 				stat.setBulkExecNumber(batchExecNum++);
+				resolveBulkIds(op);
 				op.compute();
 			}
 
@@ -419,6 +423,61 @@ public class BulkOps extends Operation implements IBulkIdResolver {
 			logger.debug(buf);
 			logger.debug("=========End BATCH Request==========");
 		}
+	}
+
+	/**
+	 * Replaces each reference to a bulkId in the data of an operation with the identifier of the resource created by the
+	 * operation that defined it. An operation with a reference that has no identifier is marked in error.
+	 */
+	private void resolveBulkIds(Operation op) {
+		if (op.isError() || op.node == null)
+			return;
+		try {
+			if (replaceBulkIds(op.node))
+				op.prepareAgain();
+		} catch (InvalidValueException e) {
+			op.setCompletionError(e);
+		}
+	}
+
+	private boolean replaceBulkIds(JsonNode data) throws InvalidValueException {
+		boolean replaced = false;
+		if (data instanceof ObjectNode) {
+			ObjectNode object = (ObjectNode) data;
+			List<String> names = new ArrayList<>();
+			object.fieldNames().forEachRemaining(names::add);
+			for (String name : names) {
+				JsonNode value = object.get(name);
+				if (isBulkIdReference(value)) {
+					object.put(name, resolveBulkId(value.asText()));
+					replaced = true;
+				} else
+					replaced |= replaceBulkIds(value);
+			}
+		} else if (data instanceof ArrayNode) {
+			ArrayNode array = (ArrayNode) data;
+			for (int i = 0; i < array.size(); i++) {
+				JsonNode value = array.get(i);
+				if (isBulkIdReference(value)) {
+					array.set(i, TextNode.valueOf(resolveBulkId(value.asText())));
+					replaced = true;
+				} else
+					replaced |= replaceBulkIds(value);
+			}
+		}
+		return replaced;
+	}
+
+	private static boolean isBulkIdReference(JsonNode value) {
+		return value.isTextual() && value.asText().toLowerCase().startsWith(PREFIX_BULKID);
+	}
+
+	private String resolveBulkId(String reference) throws InvalidValueException {
+		Operation defining = this.bulkMap.get(reference.substring(PREFIX_BULKID.length()));
+		String id = (defining == null || isFailed(defining)) ? null : defining.getResourceId();
+		if (id == null)
+			throw new InvalidValueException("BulkId could not be resolved due to prior error.");
+		return id;
 	}
 
 	/**

@@ -35,6 +35,15 @@
       "actors" : [
         "role=editor"
       ]
+    },
+    {
+      "path" : "/Groups",
+      "name" : "Editors can change group members",
+      "targetAttrs" : "members",
+      "rights" : "modify",
+      "actors" : [
+        "role=editor"
+      ]
     }
   ]
 }

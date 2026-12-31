@@ -522,6 +522,14 @@ public class Operation extends RecursiveAction {
     }
 
     /**
+     * Parses and checks the request again after its data was changed.
+     */
+    void prepareAgain() {
+        this.prepared = false;
+        prepare();
+    }
+
+    /**
      * This method is called by the thread pool to invoke the transaction lifecycle. Do not override this class!
      * <p>
      * The order of execution is: 1 doPredicateOperations - invokes any bulk requests that must occur before the current
