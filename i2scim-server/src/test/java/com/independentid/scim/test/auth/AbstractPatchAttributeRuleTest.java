@@ -41,7 +41,9 @@ public abstract class AbstractPatchAttributeRuleTest extends AccessTestSupport {
         testUtils.resetProvider(true);
 
         aliceUrl = createUser("\"userName\":\"alice\",\"password\":\"" + ALICE_PWD + "\","
-                + "\"displayName\":\"Alice A\",\"title\":\"Engineer\",\"active\":true");
+                + "\"displayName\":\"Alice A\",\"title\":\"Engineer\",\"active\":true,"
+                + "\"emails\":[{\"type\":\"work\",\"value\":\"alice@example.com\"}],"
+                + "\"ims\":[{\"type\":\"work\",\"value\":\"alice-im\"}]");
     }
 
     @Test
@@ -89,5 +91,55 @@ public abstract class AbstractPatchAttributeRuleTest extends AccessTestSupport {
         assertThat(res.status).as("PATCH naming an attribute alice may not modify").isEqualTo(HttpStatus.SC_FORBIDDEN);
 
         assertThat(readAsRoot(aliceUrl)).as("record after the refused PATCH").isEqualTo(before);
+    }
+
+    @Test
+    public void f_patchByFullPathToAttributeNotAllowedIsRefused() throws Exception {
+        JsonNode before = readAsRoot(aliceUrl);
+
+        Result res = patch(aliceUrl, basic("alice", ALICE_PWD),
+                "{\"op\":\"replace\",\"path\":\"" + USER_SCHEMA + ":active\",\"value\":false}");
+        assertThat(res.status).as("PATCH naming an attribute alice may not modify").isEqualTo(HttpStatus.SC_FORBIDDEN);
+
+        assertThat(readAsRoot(aliceUrl)).as("record after the refused PATCH").isEqualTo(before);
+    }
+
+    @Test
+    public void g_patchByValuePathToAttributeNotAllowedIsRefused() throws Exception {
+        JsonNode before = readAsRoot(aliceUrl);
+
+        Result res = patch(aliceUrl, basic("alice", ALICE_PWD),
+                "{\"op\":\"replace\",\"path\":\"ims[type eq \\\"work\\\"].value\",\"value\":\"changed-im\"}");
+        assertThat(res.status).as("PATCH naming an attribute alice may not modify").isEqualTo(HttpStatus.SC_FORBIDDEN);
+
+        assertThat(readAsRoot(aliceUrl)).as("record after the refused PATCH").isEqualTo(before);
+    }
+
+    @Test
+    public void h_patchByValuePathVariantToAttributeNotAllowedIsRefused() throws Exception {
+        JsonNode before = readAsRoot(aliceUrl);
+
+        // The same path as the previous test, written without the separator after the value filter.
+        Result res = patch(aliceUrl, basic("alice", ALICE_PWD),
+                "{\"op\":\"replace\",\"path\":\"ims[type eq \\\"work\\\"]value\",\"value\":\"changed-im\"}");
+        assertThat(res.status).as("PATCH naming an attribute alice may not modify").isEqualTo(HttpStatus.SC_FORBIDDEN);
+
+        assertThat(readAsRoot(aliceUrl)).as("record after the refused PATCH").isEqualTo(before);
+    }
+
+    @Test
+    public void i_patchByFullPathAndValuePathToAllowedAttributesIsApplied() throws Exception {
+        Result res = patch(aliceUrl, basic("alice", ALICE_PWD),
+                "{\"op\":\"replace\",\"path\":\"" + USER_SCHEMA + ":displayName\",\"value\":\"Alice I\"}");
+        assertThat(res.status).as("PATCH of displayName by its full path").isEqualTo(HttpStatus.SC_OK);
+
+        res = patch(aliceUrl, basic("alice", ALICE_PWD),
+                "{\"op\":\"replace\",\"path\":\"emails[type eq \\\"work\\\"].value\",\"value\":\"alice.i@example.com\"}");
+        assertThat(res.status).as("PATCH of an email value by value path").isEqualTo(HttpStatus.SC_OK);
+
+        JsonNode stored = readAsRoot(aliceUrl);
+        assertThat(stored.path("displayName").asText()).as("displayName after PATCH").isEqualTo("Alice I");
+        assertThat(stored.path("emails").path(0).path("value").asText()).as("email after PATCH")
+                .isEqualTo("alice.i@example.com");
     }
 }

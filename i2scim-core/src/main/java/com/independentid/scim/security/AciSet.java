@@ -18,9 +18,11 @@ package com.independentid.scim.security;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.independentid.scim.core.err.ScimException;
 import com.independentid.scim.op.*;
 import com.independentid.scim.protocol.Filter;
 import com.independentid.scim.protocol.JsonPatchOp;
+import com.independentid.scim.protocol.JsonPath;
 import com.independentid.scim.protocol.RequestCtx;
 import com.independentid.scim.resource.ScimResource;
 import com.independentid.scim.schema.Attribute;
@@ -407,20 +409,22 @@ public class AciSet {
                             return false;
                     }
                 } else {  // This is a single attribute operation
-                    String attributeName = pop.path;
-                    if (pop.path.contains("[")) {
-                        attributeName = pop.path.substring(0, pop.path.indexOf("["));
-                        int vend = pop.path.indexOf(']');
-                        if (pop.path.length() > vend + 1) {
-                            String sub = pop.path.substring(vend + 1);
-                            attributeName = attributeName + sub;
-                        }
+                    // The path is resolved the way the patch is applied, so the attribute checked is the one changed.
+                    Attribute attr;
+                    try {
+                        JsonPath jpath = new JsonPath(pop, ctx);
+                        attr = jpath.hasVpathSubAttr() ? jpath.getSubAttribute() : jpath.getTargetAttribute();
+                    } catch (ScimException e) {
+                        continue;
                     }
-                    Attribute attr = schemaManager.findAttribute(attributeName, ctx);
                     if (attr == null)
                         continue;
-                    if (isAttributeNotAllowed(attr))
-                        return false;
+                    if (isAttributeNotAllowed(attr)) {
+                        // A sub-attribute may be modified when the rules list its parent attribute.
+                        Attribute parent = attr.isChild() ? attr.getParent() : null;
+                        if (isOpAllAttrs || parent == null || !opAttrsAllowed.contains(parent))
+                            return false;
+                    }
                 }
             }
 
