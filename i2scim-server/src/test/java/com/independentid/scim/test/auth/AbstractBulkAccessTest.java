@@ -139,4 +139,17 @@ public abstract class AbstractBulkAccessTest extends AccessTestSupport {
         assertThat(ops.get(1).path("status").asText()).as("create status").isEqualTo("201");
         assertThat(findUser("besidebad").path("totalResults").asInt()).as("user is stored").isEqualTo(1);
     }
+
+    @Test
+    public void f_deniedOperationBesideAllowedOne() throws Exception {
+        String keptUrl = createUser("\"userName\":\"kept\"");
+
+        JsonNode ops = bulk(emma(), createUserOp("allowed", "besidedenied", ""), changeOp("DELETE", keptUrl, null));
+
+        assertThat(ops.size()).as("two entries").isEqualTo(2);
+        assertThat(ops.get(0).path("status").asText()).as("create status").isEqualTo("201");
+        assertThat(ops.get(1).path("status").asText()).as("delete status").isEqualTo("403");
+        assertThat(findUser("besidedenied").path("totalResults").asInt()).as("user is stored").isEqualTo(1);
+        assertThat(readAsRoot(keptUrl).path("userName").asText()).as("delete target").isEqualTo("kept");
+    }
 }
