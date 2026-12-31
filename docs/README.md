@@ -25,6 +25,18 @@ adapted to act as a gateway to internal proprietary identity APIs by implementin
 The published image is `independentid/i2scim-universal:<version>` (also tagged `latest`),
 built for `linux/amd64` and `linux/arm64`.
 
+### Release 0.10.9
+
+A security release. No configuration or API changes; upgrading from 0.10.8 is a drop-in image swap.
+All deployments should upgrade.
+
+* **Security:** hardening of HTTP Basic authentication handling.
+* **Security:** the image is rebuilt on a refreshed Chainguard JRE base, which clears the 3 High
+  and 1 Low vulnerabilities reported against the 0.10.8 image. All were in the base OS glibc
+  packages (CVE-2026-136270, CVE-2026-146837, CVE-2026-146838 and CVE-2026-145112). The image
+  runs on OpenJDK 27.0.1.1.
+* **Platform:** upgraded to Quarkus 3.40.2.1, a maintenance update of 3.40.2.
+
 ### Release 0.10.8
 
 A security release. No configuration or API changes; upgrading from 0.10.7 is a drop-in image swap.
