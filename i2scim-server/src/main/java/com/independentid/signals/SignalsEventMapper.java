@@ -14,9 +14,11 @@ import com.independentid.scim.op.PatchOp;
 import com.independentid.scim.protocol.JsonPatchOp;
 import com.independentid.scim.protocol.JsonPatchRequest;
 import com.independentid.scim.protocol.JsonPath;
+import com.independentid.scim.protocol.RequestCtx;
 import com.independentid.scim.resource.ScimResource;
 import com.independentid.scim.schema.Attribute;
 import com.independentid.scim.schema.ResourceType;
+import com.independentid.scim.schema.Schema;
 import com.independentid.scim.schema.SchemaManager;
 import com.independentid.scim.serializer.JsonUtil;
 import com.independentid.set.SecurityEventToken;
@@ -96,6 +98,97 @@ public class SignalsEventMapper {
         return payload;
     }
 
+    /**
+     * @return the operations of a PATCH that may be published: those on an attribute that is never returned are left out,
+     * and such attributes are taken out of the values of the others. The operation's own request is not changed.
+     */
+    private JsonPatchRequest publishablePatch(PatchOp op) {
+        JsonPatchRequest publishable = new JsonPatchRequest();
+        for (Iterator<JsonPatchOp> it = op.getPatchRequest().iterator(); it.hasNext(); ) {
+            JsonPatchOp patchOp = it.next();
+            try {
+                Attribute target = null;
+                if (patchOp.path != null && !patchOp.path.isEmpty()) {
+                    JsonPath path = new JsonPath(patchOp, op.getRequestCtx());
+                    target = path.hasVpathSubAttr() ? path.getSubAttribute() : path.getTargetAttribute();
+                    if (isNeverReturned(target))
+                        continue;
+                }
+                JsonNode copy = patchOp.toJsonNode().deepCopy();
+                JsonNode value = copy.get(JsonPatchOp.OP_VALUE);
+                if (removeNeverReturned(value, target, op.getRequestCtx()) && value.isEmpty())
+                    continue;
+                publishable.addOperation(new JsonPatchOp(copy, op.getRequestCtx()));
+            } catch (ScimException e) {
+                logger.error("PATCH operation left out of event, not resolved: " + e.getMessage(), e);
+            }
+        }
+        return publishable;
+    }
+
+    /**
+     * Takes the attributes that are never returned out of a PATCH value.
+     *
+     * @param parent the attribute the value belongs to, or null when the value holds attributes of the resource
+     * @return true if anything was taken out
+     */
+    private static boolean removeNeverReturned(JsonNode value, Attribute parent, RequestCtx ctx) {
+        boolean removed = false;
+        if (value instanceof ArrayNode) {
+            for (JsonNode element : value)
+                removed |= removeNeverReturned(element, parent, ctx);
+            return removed;
+        }
+        if (!(value instanceof ObjectNode))
+            return false;
+
+        ObjectNode object = (ObjectNode) value;
+        List<String> fields = new ArrayList<>();
+        object.fieldNames().forEachRemaining(fields::add);
+        for (String field : fields) {
+            JsonNode fieldValue = object.get(field);
+            boolean fieldChanged;
+            Schema schema = parent == null ? ctx.getSchemaMgr().getSchemaById(field) : null;
+            if (schema != null && fieldValue instanceof ObjectNode) {
+                // The attributes of an extension schema are held in an object of their own.
+                ObjectNode extension = (ObjectNode) fieldValue;
+                fieldChanged = false;
+                List<String> extFields = new ArrayList<>();
+                extension.fieldNames().forEachRemaining(extFields::add);
+                for (String extField : extFields)
+                    fieldChanged |= removeField(extension, extField, schema.getAttribute(extField), ctx);
+                if (fieldChanged && extension.isEmpty())
+                    object.remove(field);
+            } else {
+                Attribute attr = parent == null ? ctx.getSchemaMgr().findAttribute(field, ctx) : parent.getSubAttribute(field);
+                fieldChanged = removeField(object, field, attr, ctx);
+            }
+            removed |= fieldChanged;
+        }
+        return removed;
+    }
+
+    private static boolean removeField(ObjectNode object, String field, Attribute attr, RequestCtx ctx) {
+        if (attr == null)
+            return false;
+        if (isNeverReturned(attr)) {
+            object.remove(field);
+            return true;
+        }
+        JsonNode value = object.get(field);
+        boolean removed = removeNeverReturned(value, attr, ctx);
+        if (removed && value.isEmpty())
+            object.remove(field);
+        return removed;
+    }
+
+    private static boolean isNeverReturned(Attribute attr) {
+        for (Attribute a = attr; a != null; a = a.isChild() ? a.getParent() : null)
+            if (Attribute.RETURNED_never.equals(a.getReturned()))
+                return true;
+        return false;
+    }
+
     public List<SecurityEventToken> MapOperationToSet(final Operation op) {
         ObjectMapper mapper = JsonUtil.getMapper();
         ScimResource res = op.getTransactionResource();
@@ -166,7 +259,10 @@ public class SignalsEventMapper {
 
                 case "PAT":
                     PatchOp pop = (PatchOp) op;
-                    JsonNode patchData = pop.getPatchRequest().toJsonNode();
+                    JsonPatchRequest patchReq = publishablePatch(pop);
+                    if (patchReq.getSize() == 0)
+                        break; // nothing to publish
+                    JsonNode patchData = patchReq.toJsonNode();
 
                     if (isTypePublished(EventTypes.PROV_PATCH_FULL)) {
                         ObjectNode payload = mapper.createObjectNode();
@@ -178,9 +274,12 @@ public class SignalsEventMapper {
                         ObjectNode payload = mapper.createObjectNode();
                         event = respEvents.newEvent();
                         ArrayNode names = payload.putArray("attributes");
-                        JsonPatchRequest req = pop.getPatchRequest();
-                        for (Iterator<JsonPatchOp> it = req.iterator(); it.hasNext(); ) {
+                        for (Iterator<JsonPatchOp> it = patchReq.iterator(); it.hasNext(); ) {
                             JsonPatchOp patchOp = it.next();
+                            if (patchOp.path == null || patchOp.path.isEmpty()) {
+                                patchOp.jsonValue.fieldNames().forEachRemaining(names::add);
+                                continue;
+                            }
                             try {
                                 JsonPath path = new JsonPath(patchOp, pop.getRequestCtx());
                                 String attrName = path.getTargetAttrName();
