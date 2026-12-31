@@ -20,6 +20,7 @@ import com.independentid.scim.backend.BackendException;
 import com.independentid.scim.backend.BackendHandler;
 import com.independentid.scim.core.ConfigMgr;
 import com.independentid.scim.core.err.ScimException;
+import com.independentid.scim.protocol.AttributeFilter;
 import com.independentid.scim.protocol.Filter;
 import com.independentid.scim.protocol.ListResponse;
 import com.independentid.scim.protocol.RequestCtx;
@@ -145,7 +146,8 @@ public class ScimBasicIdentityProvider implements IdentityProvider<UsernamePassw
                 // Since username is unique, there should only be one entry.
                 ScimResource resource = entries.next();
 
-                Filter pfilt = Filter.parseFilter("password eq "+pwd,null,ctx);
+                // The password is supplied as a single comparison value and is never parsed as filter text.
+                Filter pfilt = new AttributeFilter("password", AttributeFilter.FILTEROP_EQ, pwd, ctx);
                 if (!pfilt.isMatch(resource))
                     return Uni.createFrom().failure(new AuthenticationFailedException());
 
