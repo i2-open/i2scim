@@ -52,6 +52,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.atomic.AtomicInteger;
 
 @Startup
 @Singleton
@@ -147,6 +148,9 @@ public class SignalsEventHandler implements IEventHandler {
 
     boolean ready = false;
 
+    // True while the receive stream's configured issuer key has not been loaded. Nothing is polled until it is.
+    volatile boolean pollKeyPending = false;
+
     public SignalsEventHandler() {
         logger.info("Signals Event Handler constructor called.");
     }
@@ -166,6 +170,7 @@ public class SignalsEventHandler implements IEventHandler {
             throw new RuntimeException(e);
         }
         logStreamsWithoutKey();
+        checkConfiguredPollKey();
 
         List<String> rcvCfgTypes;
         if (rcvTypes.isPresent()) {
@@ -248,6 +253,20 @@ public class SignalsEventHandler implements IEventHandler {
         }
     }
 
+    /**
+     * An issuer key value given in configuration does not change while the server runs, so there is nothing to retry: when
+     * it cannot be used the poll stream is not started.
+     */
+    private void checkConfiguredPollKey() {
+        PollStream poll = ssfClient.getPollStream();
+        if (poll == null || !poll.enabled || poll.issuerKey != null
+                || !"NONE".equals(configProps.rcvIssJwksUrl) || "NONE".equals(configProps.rcvIssJwksJson))
+            return;
+        logger.error("Signals poll stream (id={}, endpoint={}) not started, configuration error: no key for issuer {} could be read from scim.signals.rcv.iss.jwksJson",
+                poll.streamId == null ? "default" : poll.streamId, poll.endpointUrl, configProps.rcvIss);
+        poll.state.transitionTo(StreamStatus.DISABLED, "issuer key value could not be read");
+    }
+
     private PendingPushStore createPendingPushStore() {
         if (MONGO_PROVIDER_FQCN.equals(providerClassName)) {
             logger.info("Creating MongoPendingPushStore (uri={}, db={})", mongoUri, mongoDbName);
@@ -297,6 +316,8 @@ public class SignalsEventHandler implements IEventHandler {
      * The task self-cancels once every expected key is loaded so a remote
      * SSF JWKS endpoint that comes online late no longer needs a SCIM restart.
      * Cadence is {@code scim.signals.jwks.refresh.interval} (default 60s).
+     * Nothing is polled while the poll issuer key is missing; after
+     * {@code scim.signals.rcv.retry.max} failed fetches the poll stream is disabled.
      */
     private void installJwksKeyRefresh() {
         if (ssfClient == null) return;
@@ -310,6 +331,7 @@ public class SignalsEventHandler implements IEventHandler {
                 && !"NONE".equals(configProps.pubAudJwksUrl)
                 && push.receiverKey == null;
 
+        pollKeyPending = wantsPollKey;
         if (!wantsPollKey && !wantsPushKey) return;
 
         String key = "jwks-refresh";
@@ -317,15 +339,25 @@ public class SignalsEventHandler implements IEventHandler {
         logger.warn("JWKS key(s) missing at boot (poll-issuer={}, push-receiver={}); scheduling refresh every {}ms",
                 wantsPollKey, wantsPushKey, intervalMs);
 
+        // The fetch made at boot is the first one.
+        AtomicInteger failedFetches = new AtomicInteger(1);
         scheduler.scheduleJwksRefresh(key, () -> {
             boolean stillMissing = false;
-            if (poll != null && poll.enabled
-                    && !"NONE".equals(configProps.rcvIssJwksUrl)
-                    && poll.issuerKey == null) {
-                java.security.PublicKey reloaded = configProps.getIssuerPublicKey();
+            if (pollKeyPending && poll.state.getStatus() != StreamStatus.DISABLED) {
+                java.security.PublicKey reloaded = null;
+                try {
+                    reloaded = configProps.getIssuerPublicKey();
+                } catch (RuntimeException e) {
+                    logger.warn("Could not read poll issuer key: {}", e.toString());
+                }
                 if (reloaded != null) {
                     poll.issuerKey = reloaded;
+                    pollKeyPending = false;
                     logger.info("JWKS refresh loaded poll issuer key (kid={})", configProps.rcvIss);
+                } else if (failedFetches.incrementAndGet() >= configProps.rcvRetryMax) {
+                    logger.error("Signals poll stream (id={}, endpoint={}) disabled: issuer key not loaded after {} attempts",
+                            poll.streamId == null ? "default" : poll.streamId, poll.endpointUrl, failedFetches.get());
+                    poll.state.transitionTo(StreamStatus.DISABLED, "issuer key could not be loaded");
                 } else {
                     stillMissing = true;
                 }
@@ -342,7 +374,8 @@ public class SignalsEventHandler implements IEventHandler {
                 }
             }
             if (!stillMissing) {
-                logger.info("JWKS refresh: all expected keys loaded; cancelling refresh task");
+                logger.info("JWKS refresh: {}; cancelling refresh task",
+                        pollKeyPending ? "poll issuer key not loaded" : "all expected keys loaded");
                 scheduler.cancelJwksRefresh(key);
             }
         }, Duration.ofMillis(intervalMs));

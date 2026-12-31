@@ -83,6 +83,16 @@ public class SignalsEventReceiver implements Runnable {
         }
 
         while (!closeRequest.get() && this.ssfClient.getPollStream().state.getStatus() == StreamStatus.ENABLED) {
+            if (eventHandler.pollKeyPending) {
+                // The events stay with the transmitter until they can be checked.
+                try {
+                    Thread.sleep(500);
+                } catch (InterruptedException e) {
+                    if (closeRequest.get()) break;
+                    Thread.interrupted();
+                }
+                continue;
+            }
             if (eventHandler.ready) {
                 try {
                     Map<String, SecurityEventToken> events = this.ssfClient.getPollStream().pollEvents(false);

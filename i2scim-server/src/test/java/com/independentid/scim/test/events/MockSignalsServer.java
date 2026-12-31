@@ -73,6 +73,8 @@ public class MockSignalsServer {
     static int miscErrs = 0;
     static Map<String, SecurityEventToken> pollEvents = new HashMap<>();
     static Map<String, SecurityEventToken> ackEvents = new HashMap<>();
+    // The jti of each event to be offered on poll without a signature.
+    static final Set<String> unsignedPollEvents = new HashSet<>();
     // Non-draining record of every SET received via push — survives poll drain so
     // tests can inspect what was pushed regardless of receiver timing.
     static final List<SecurityEventToken> allReceived = new ArrayList<>();
@@ -375,7 +377,7 @@ public class MockSignalsServer {
             SecurityEventToken token = pollEvents.get(jti);
             try {
                 // For this test, we use the same key as push stream to sign the event
-                String signed = token.JWS(issuerKey);
+                String signed = token.JWS(unsignedPollEvents.contains(jti) ? null : issuerKey);
                 setsNode.put(jti, signed);
             } catch (JoseException | MalformedClaimException e) {
                 logger.error(e.getMessage());
@@ -454,6 +456,13 @@ public class MockSignalsServer {
         pollEvents.clear();
         ackEvents.clear();
         allReceived.clear();
+        unsignedPollEvents.clear();
+    }
+
+    /** Offers events on the next poll without a signature, whatever key this server has. */
+    public static void addUnsignedPollEvents(List<SecurityEventToken> events) {
+        for (SecurityEventToken event : events) unsignedPollEvents.add(event.getJti());
+        addPollEvents(events);
     }
 
     public static void addPollEvents(List<SecurityEventToken> events) {
