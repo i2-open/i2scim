@@ -404,6 +404,13 @@ public class MockSignalsServer {
     }
 
     // The following are accessors for stats purposes in testing
+    /** @return a snapshot of every SET received via push since the last reset. */
+    public static List<SecurityEventToken> getAllReceived() {
+        synchronized (allReceived) {
+            return new ArrayList<>(allReceived);
+        }
+    }
+
     public static int getReceived() {
         return received;
     }

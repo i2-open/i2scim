@@ -332,9 +332,10 @@ public class AciSet {
             RequestCtx ctx = op.getRequestCtx();
 
             ScimResource res = op.getTransactionResource();
-            for (Attribute attr : res.getAttributesPresent()) {
+            // Attributes the actor may not modify are taken out of the request, so their stored values are kept.
+            for (Attribute attr : new ArrayList<>(res.getAttributesPresent())) {
                 if (isAttributeNotAllowed(attr))
-                    res.blockAttribute(attr);
+                    res.removeValue(attr);
             }
             List<Filter> tfilters = getTargetFilters(acis);
             if (!tfilters.isEmpty())
