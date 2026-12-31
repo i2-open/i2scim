@@ -166,4 +166,30 @@ public class BasicAuthPasswordTest {
                 .as("record after the accepted modify")
                 .contains("Alice B");
     }
+
+    @Test
+    public void g_emptyPasswordIsRejected() throws Exception {
+        HttpPost post = new HttpPost(TestUtils.mapPathToReqUrl(baseUrl, "/Users"));
+        post.addHeader(HttpHeaders.AUTHORIZATION, basic(cmgr.getRootUser(), cmgr.getRootPassword()));
+        post.setEntity(new StringEntity(
+                "{\"schemas\":[\"urn:ietf:params:scim:schemas:core:2.0:User\"],"
+                        + "\"userName\":\"bob\",\"displayName\":\"Bob B\"}",
+                ContentType.create("application/scim+json")));
+        String bobUrl;
+        try (CloseableHttpResponse resp = TestUtils.executeRequest(post)) {
+            assertThat(resp.getCode()).as("root creates bob").isEqualTo(HttpStatus.SC_CREATED);
+            bobUrl = baseUrl.toURI().resolve(resp.getHeader(HttpHeaders.LOCATION).getValue()).toString();
+        }
+
+        HttpGet get = new HttpGet(bobUrl);
+        get.addHeader(HttpHeaders.AUTHORIZATION, basic("bob", ""));
+        try (CloseableHttpResponse resp = TestUtils.executeRequest(get)) {
+            assertThat(resp.getCode())
+                    .as("empty password for a user with no password set")
+                    .isEqualTo(HttpStatus.SC_UNAUTHORIZED);
+        }
+        assertThat(getAliceAs(USER, ""))
+                .as("empty password for a user with a password set")
+                .isEqualTo(HttpStatus.SC_UNAUTHORIZED);
+    }
 }
