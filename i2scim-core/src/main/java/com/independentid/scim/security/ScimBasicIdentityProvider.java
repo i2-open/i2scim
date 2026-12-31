@@ -146,7 +146,7 @@ public class ScimBasicIdentityProvider implements IdentityProvider<UsernamePassw
                 // Since username is unique, there should only be one entry.
                 ScimResource resource = entries.next();
 
-                // The password is supplied as a single comparison value and is never parsed as filter text.
+                // Compare the supplied password with the stored value.
                 Filter pfilt = new AttributeFilter("password", AttributeFilter.FILTEROP_EQ, pwd, ctx);
                 if (!pfilt.isMatch(resource))
                     return Uni.createFrom().failure(new AuthenticationFailedException());

@@ -106,9 +106,9 @@ public class BasicAuthPasswordTest {
     }
 
     @Test
-    public void d_passwordContainingFilterSyntaxIsRejected() throws Exception {
+    public void d_multiWordPasswordIsRejected() throws Exception {
         assertThat(getAliceAs(USER, "x or id pr"))
-                .as("a password that reads as a SCIM filter expression must not authenticate")
+                .as("wrong multi-word password")
                 .isEqualTo(HttpStatus.SC_UNAUTHORIZED);
     }
 
