@@ -23,11 +23,13 @@ import io.quarkus.test.junit.QuarkusTest;
 import io.quarkus.test.junit.TestProfile;
 import jakarta.inject.Inject;
 import org.apache.hc.client5.http.classic.methods.HttpGet;
+import org.apache.hc.client5.http.classic.methods.HttpPatch;
 import org.apache.hc.client5.http.classic.methods.HttpPost;
 import org.apache.hc.client5.http.impl.classic.CloseableHttpResponse;
 import org.apache.hc.core5.http.ContentType;
 import org.apache.hc.core5.http.HttpHeaders;
 import org.apache.hc.core5.http.HttpStatus;
+import org.apache.hc.core5.http.io.entity.EntityUtils;
 import org.apache.hc.core5.http.io.entity.StringEntity;
 import org.junit.jupiter.api.MethodOrderer;
 import org.junit.jupiter.api.Test;
@@ -125,5 +127,43 @@ public class BasicAuthPasswordTest {
         assertThat(captured.toString(StandardCharsets.UTF_8))
                 .as("server stdout while handling a Basic-authenticated request")
                 .doesNotContain(basic(USER, PASSWORD).substring("Basic ".length()));
+    }
+
+    private int patchAliceDisplayNameAs(String user, String pwd, String displayName) throws Exception {
+        HttpPatch patch = new HttpPatch(aliceUrl);
+        patch.addHeader(HttpHeaders.AUTHORIZATION, basic(user, pwd));
+        patch.setEntity(new StringEntity(
+                "{\"schemas\":[\"urn:ietf:params:scim:api:messages:2.0:PatchOp\"],"
+                        + "\"Operations\":[{\"op\":\"replace\",\"path\":\"displayName\",\"value\":\"" + displayName + "\"}]}",
+                ContentType.create("application/scim+json")));
+        try (CloseableHttpResponse resp = TestUtils.executeRequest(patch)) {
+            return resp.getCode();
+        }
+    }
+
+    private String readAliceAsRoot() throws Exception {
+        HttpGet get = new HttpGet(aliceUrl);
+        get.addHeader(HttpHeaders.AUTHORIZATION, basic(cmgr.getRootUser(), cmgr.getRootPassword()));
+        try (CloseableHttpResponse resp = TestUtils.executeRequest(get)) {
+            return EntityUtils.toString(resp.getEntity());
+        }
+    }
+
+    @Test
+    public void f_modifyRequiresCorrectPassword() throws Exception {
+        assertThat(patchAliceDisplayNameAs(USER, "x or id pr", "Changed A"))
+                .as("modify with wrong multi-word password")
+                .isEqualTo(HttpStatus.SC_UNAUTHORIZED);
+        assertThat(readAliceAsRoot())
+                .as("record is unchanged after the rejected modify")
+                .contains("Alice A")
+                .doesNotContain("Changed A");
+
+        assertThat(patchAliceDisplayNameAs(USER, PASSWORD, "Alice B"))
+                .as("alice modifies her own displayName with her password")
+                .isEqualTo(HttpStatus.SC_OK);
+        assertThat(readAliceAsRoot())
+                .as("record after the accepted modify")
+                .contains("Alice B");
     }
 }
