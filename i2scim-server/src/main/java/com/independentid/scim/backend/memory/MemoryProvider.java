@@ -384,6 +384,7 @@ public class MemoryProvider implements IScimProvider {
      */
     private void storeResource(ScimResource res) {
         res.refreshVirtualAttrs();
+        res.addCalculatedAttrs();
         this.mainMap.put(res.getId(), res);
         indexResource(res);
         Map<String, ScimResource> cmap = this.containerMaps.computeIfAbsent(res.getContainer(), k -> new ConcurrentHashMap<>());
@@ -420,7 +421,7 @@ public class MemoryProvider implements IScimProvider {
                             if (reqFilter != null && !Filter.checkMatch(res,ctx))
                                 continue;
 
-                            results.add(res); // return raw copy to trigger virtual values
+                            results.add(readCopy(res)); // a copy, so response filtering leaves the stored resource alone
                         } else
                             break;
                     }
@@ -432,7 +433,7 @@ public class MemoryProvider implements IScimProvider {
                                 res.refreshVirtualAttrs();
                                 if (reqFilter != null && !Filter.checkMatch(res,ctx))
                                     continue;
-                                results.add(res); // return raw copy to trigger virtual values
+                                results.add(readCopy(res)); // a copy, so response filtering leaves the stored resource alone
                             }
                         }
                 }
@@ -444,7 +445,7 @@ public class MemoryProvider implements IScimProvider {
                     ScimResource candidate = this.mainMap.get(id);
                     candidate.refreshVirtualAttrs();
                     if (reqFilter.isMatch(candidate)) {
-                        results.add(candidate);// return raw copy to trigger virtual values and protected stored values
+                        results.add(readCopy(candidate)); // a copy, so response filtering leaves the stored resource alone
                     }
                     if (results.size() > maxResults)
                         break;
@@ -463,6 +464,10 @@ public class MemoryProvider implements IScimProvider {
         // Process etag If-None-Match & lastmodified header if present
         if (res != null && res.checkGetPreConditionFail(ctx))
             return new ScimResponse(ScimResponse.ST_NOTMODIFIED, null, null);
+
+        // The response is filtered for the requester, so it is built on a copy of the stored resource.
+        if (res != null)
+            res = readCopy(res);
 
         // if this is a get of a specific resource return the object
         if (res != null && ctx.hasNoClientFilter()) {
@@ -484,6 +489,33 @@ public class MemoryProvider implements IScimProvider {
 
     }
 
+    /**
+     * Copies a stored resource for use in a response, so that response processing never touches the stored one.
+     * Internal resource kinds (persisted state, transaction records) are returned as they are.
+     */
+    private ScimResource readCopy(ScimResource res) throws ScimException {
+        if (res.getClass() != ScimResource.class)
+            return res;
+        try {
+            return res.copy(null);
+        } catch (ParseException e) {
+            throw new InternalException("Unexpected parsing error: " + e.getMessage(), e);
+        }
+    }
+
+    /**
+     * Finds a stored resource by id within the named resource container. A request at the root is not tied to a
+     * container.
+     */
+    private ScimResource lookup(String container, String id) {
+        if (id == null)
+            return null;
+        if (container == null || container.equals("/"))
+            return this.mainMap.get(id);
+        Map<String, ScimResource> map = this.containerMaps.get(container);
+        return map == null ? null : map.get(id);
+    }
+
     /* (non-Javadoc)
      * @see com.independentid.scim.backend.PersistenceProvider#getResource(com.independentid.scim.protocol.RequestCtx)
      */
@@ -493,7 +525,7 @@ public class MemoryProvider implements IScimProvider {
         if (id == null)
             throw new InvalidValueException("Missing resource identifier exception");
 
-        ScimResource res = this.mainMap.get(id);
+        ScimResource res = lookup(ctx.getResourceContainer(), id);
         if (res == null) return null;
 
         res.refreshVirtualAttrs();
@@ -669,10 +701,21 @@ public class MemoryProvider implements IScimProvider {
     @Override
     public ScimResponse delete(RequestCtx ctx) {
 
-        ScimResource res = this.mainMap.remove(ctx.getPathId());
+        ScimResource res = lookup(ctx.getResourceContainer(), ctx.getPathId());
 
         if (res == null)
             return new ScimResponse(ScimResponse.ST_NOTFOUND, null, null);
+        // A filter on the request (from the client or the access rules) must match before anything is removed.
+        if (ctx.getFilter() != null) {
+            res.refreshVirtualAttrs();
+            try {
+                if (!Filter.checkMatch(res, ctx))
+                    return new ScimResponse(ScimResponse.ST_NOTFOUND, null, null);
+            } catch (ScimException e) {
+                return new ScimResponse(e);
+            }
+        }
+        this.mainMap.remove(ctx.getPathId());
         // Retain the removed resource as the pre-image so event derivation (e.g. RISC
         // Account Purged) has subject material — ADR-0001. No extra backend read.
         ctx.setPreImageResource(res);

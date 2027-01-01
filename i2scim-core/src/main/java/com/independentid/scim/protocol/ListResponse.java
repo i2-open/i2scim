@@ -288,7 +288,8 @@ public class ListResponse extends ScimResponse {
     @Override
     protected void processReadableResult(AciSet set) {
         for (ScimResource res : this.entries) {
-            Set<Attribute> attrs = res.getAttributesPresent();
+            // Removing a value changes the resource's set of attributes present, so iterate over a snapshot.
+            List<Attribute> attrs = new ArrayList<>(res.getAttributesPresent());
             for (Attribute attr : attrs) {
                 if (set.isAttrNotReturnable(attr))
                     res.removeValue(attr);

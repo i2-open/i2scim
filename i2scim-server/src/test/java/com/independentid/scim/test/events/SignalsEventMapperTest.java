@@ -2,6 +2,7 @@ package com.independentid.scim.test.events;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ArrayNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.independentid.scim.backend.BackendException;
 import com.independentid.scim.backend.memory.MemoryProvider;
 import com.independentid.scim.core.ConfigMgr;
@@ -89,6 +90,8 @@ public class SignalsEventMapperTest {
             assertThat(userStream).isNotNull();
 
             node1 = JsonUtil.getJsonTree(userStream);
+            // Other tests that share this server may already have created the same user.
+            ((ObjectNode) node1).put("userName", "mapper-bjensen@example.com");
             res1 = new ScimResource(schemaManager, node1, "Users");
 
         } catch (ParseException | IOException | ScimException e) {
@@ -107,6 +110,7 @@ public class SignalsEventMapperTest {
             RequestCtx ctx = new RequestCtx("Users", null, null, schemaManager);
             CreateOp op = new CreateOp(node1, ctx, null, 0);
             poolManager.addJobAndWait(op);
+            assertThat(op.getScimResponse().getStatus()).as("User is created").isEqualTo(ScimResponse.ST_CREATED);
             List<SecurityEventToken> events = mapper.MapOperationToSet(op);
             assert events != null;
             assertThat(events.size()).as("Check there is 2 events").isEqualTo(2);
@@ -142,6 +146,7 @@ public class SignalsEventMapperTest {
             res1.setExternalId("tester123");
             PutOp op = new PutOp(res1.toJsonNode(ctx), ctx, null, 0);
             poolManager.addJobAndWait(op);
+            assertThat(op.getScimResponse().getStatus()).as("User is replaced").isEqualTo(ScimResponse.ST_OK);
             res1 = op.getTransactionResource();  // Update with newly modified value
             node1 = res1.toJsonNode(op.getRequestCtx());
             List<SecurityEventToken> events = mapper.MapOperationToSet(op);

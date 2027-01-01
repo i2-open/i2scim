@@ -85,7 +85,8 @@ public class AccessPlugin implements IScimPlugin {
         }
         if (!(op instanceof BulkOps))
             throw new ScimException("Unexepected operation type encountered: "+op.getClass().getName());
-        // we won't check BulkOps, rather each individual sub-operation is checked.
+        // BulkOps itself is not checked. Each of its operations is, under the caller's own access rules.
+        ((BulkOps) op).initAccess();
 
     }
 

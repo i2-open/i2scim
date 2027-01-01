@@ -26,6 +26,7 @@ import com.independentid.scim.op.*;
 import com.independentid.scim.protocol.Filter;
 import com.independentid.scim.protocol.RequestCtx;
 import com.independentid.scim.protocol.ScimResponse;
+import com.independentid.scim.resource.ScimResource;
 import com.independentid.scim.schema.SchemaManager;
 import com.independentid.scim.serializer.JsonUtil;
 import io.quarkus.security.identity.SecurityIdentity;
@@ -178,9 +179,17 @@ public class AccessManager {
      * @return An {@link AciSet} containing applicable acis in order of resource, container, global acis.
      */
     public AciSet getAcisByPath(RequestCtx ctx) {
+        AciSet resp = getAcisByPath(ctx, ctx.getRight());
+        // Sorting compares values, so a sorted request also carries the actor's search rules.
+        if (ctx.getSortBy() != null && !AccessControl.Rights.search.equals(ctx.getRight()))
+            resp.setSortAcis(getAcisByPath(ctx, AccessControl.Rights.search));
+        return resp;
+    }
+
+    private AciSet getAcisByPath(RequestCtx ctx, AccessControl.Rights right) {
         //Create a new AciSet
         String path = ctx.getPath();
-        AciSet resp = new AciSet(path, ctx.getRight());
+        AciSet resp = new AciSet(path, right);
 
         // Look for resource level ACIs
         if (ctx.getPathId() != null && childAcis.containsKey(path)) {
@@ -256,6 +265,8 @@ public class AccessManager {
         if (set == null)
             return false; // path is not permitted
         ctx.setAciSet(set);
+        if (ctx.isBulkRequest())
+            ctx.setBulkAccess(identity, (opCtx, index) -> getAcisByPath(opCtx));
 
         return true;
     }
@@ -342,6 +353,21 @@ public class AccessManager {
             markOpUnauthorized(op, "SCIM PATCH unauthorized due to aci targetFilter rule");
     }
 
+    /**
+     * The second check of an operation of a Bulk request whose path refers to a bulkId (docs/adr/0002). Its first check
+     * ran before the resource existed, so the target filters of its rules are tested here against the resource that was
+     * created.
+     * @param op     The operation, its path now addressing the created resource.
+     * @param target The resource as created under the bulkId.
+     */
+    public static void checkResolvedTarget(Operation op, ScimResource target) {
+        AciSet set = op.getRequestCtx().getAcis();
+        if (set == null || target == null)
+            return; // no rules are in force, or there is no created resource to test
+        if (!set.isTargetFilterAllowed(target))
+            markOpUnauthorized(op, "SCIM operation not authorized for the resource created under its bulkId.");
+    }
+
     public static List<Filter> getTargetFilterList(Operation op) {
         RequestCtx ctx = op.getRequestCtx();
         AciSet set = ctx.getAcis();
@@ -355,14 +381,14 @@ public class AccessManager {
     }
 
     /**
-     * Fails closed when an operation reaches an access check without an evaluated ACI set (e.g. a Bulk sub-operation,
-     * whose request context is not populated by the security filter).
+     * Fails closed when an operation reaches an access check without an evaluated ACI set (e.g. a Bulk sub-operation
+     * when no security filter supplied rules for the request).
      * @return true if the operation was denied.
      */
     private static boolean denyWithoutAcis(Operation op, AciSet set) {
         if (set != null)
             return false;
-        op.setCompletionError(new ForbiddenException("No access control policy was evaluated for this operation."));
+        markOpUnauthorized(op, "No access control policy was evaluated for this operation.");
         return true;
     }
 

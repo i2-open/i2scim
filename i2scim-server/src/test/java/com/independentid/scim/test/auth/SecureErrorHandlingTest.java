@@ -18,7 +18,6 @@ package com.independentid.scim.test.auth;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.independentid.scim.core.ConfigMgr;
-import com.independentid.scim.protocol.ScimResponse;
 import com.independentid.scim.test.misc.AbstractErrorHandlingTest;
 import io.quarkus.test.junit.QuarkusTest;
 import io.quarkus.test.junit.TestProfile;
@@ -50,11 +49,7 @@ public class SecureErrorHandlingTest extends AbstractErrorHandlingTest {
                 "Basic " + Base64.getEncoder().encodeToString(cred.getBytes(StandardCharsets.UTF_8)));
     }
 
-    /**
-     * Bulk sub-operations are not yet evaluated against ACIs (their request contexts are not populated by the
-     * security filter), so with security enabled they must fail closed with a per-operation 403 rather than an
-     * internal error, while malformed operations still report their own 400.
-     */
+    /** With security on, a malformed bulk operation reports its own 400 and the good one beside it runs. */
     @Override
     @Test
     public void e_bulkIsolatesMalformedOperations() throws Exception {
@@ -64,11 +59,12 @@ public class SecureErrorHandlingTest extends AbstractErrorHandlingTest {
 
         JsonNode ops = assertBulkResponse(body);
         assertThat(ops.size()).as("one result per operation").isEqualTo(2);
-        assertBulkOpError(ops.get(0), "POST", "secGood1", ScimResponse.ST_FORBIDDEN);
+        assertThat(ops.get(0).path("bulkId").asText()).isEqualTo("secGood1");
+        assertThat(ops.get(0).path("status").asText()).as("create status").isEqualTo("201");
         assertBulkOpError(ops.get(1), "POST", "badData");
     }
 
-    /** The legacy bulk URN is accepted; the sub-operation then fails closed with 403 as above. */
+    /** The legacy bulk URN is accepted with security on. */
     @Override
     @Test
     public void e_bulkAcceptsLegacyBulkOpsUrn() throws Exception {
@@ -77,6 +73,7 @@ public class SecureErrorHandlingTest extends AbstractErrorHandlingTest {
 
         JsonNode ops = assertBulkResponse(body);
         assertThat(ops.size()).isEqualTo(1);
-        assertBulkOpError(ops.get(0), "POST", "secLegacy1", ScimResponse.ST_FORBIDDEN);
+        assertThat(ops.get(0).path("bulkId").asText()).isEqualTo("secLegacy1");
+        assertThat(ops.get(0).path("status").asText()).as("create status").isEqualTo("201");
     }
 }

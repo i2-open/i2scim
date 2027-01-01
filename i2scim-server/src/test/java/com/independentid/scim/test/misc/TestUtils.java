@@ -197,6 +197,15 @@ public class TestUtils {
     }
 
     /**
+     * @return A bearer Authorization header value for a token with the test issuer, audience and subject plus only the
+     * claims given.
+     */
+    public String getBearerWithClaims(String user, Map<String, Object> claims) {
+        return "Bearer " + Jwt.claims(claims).issuer(TEST_ISSUER).audience(TEST_AUDIENCE).subject(user)
+                .jws().sign(signKey);
+    }
+
+    /**
      * Updates a configuration hashmap with configured testing endpoints for MongoDB, OPA, etc. These
      * can be overridden using environment variables prefixed with "TEST_..." -- see static ENV values above.
      * If a value is already defined, the value is not updated.
@@ -227,6 +236,20 @@ public class TestUtils {
     public static void enableMongoDevServices(Map<String,String> map) {
         map.put("quarkus.mongodb.devservices.enabled","true");
         map.put("quarkus.mongodb.devservices.image-name", MONGO_TEST_IMAGE);
+    }
+
+    /**
+     * @return The path of a new empty temporary file that is deleted when the JVM exits. For use in a test profile, where
+     * a checked exception cannot be thrown.
+     */
+    public static String tempFile(String prefix, String suffix) {
+        try {
+            File file = File.createTempFile(prefix, suffix);
+            file.deleteOnExit();
+            return file.toString();
+        } catch (IOException e) {
+            throw new RuntimeException(e);
+        }
     }
 
     public static CloseableHttpResponse executeGet(URL baseUrl, String req) throws MalformedURLException {

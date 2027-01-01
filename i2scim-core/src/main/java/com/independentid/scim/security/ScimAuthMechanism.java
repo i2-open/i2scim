@@ -19,6 +19,7 @@ package com.independentid.scim.security;
 import com.independentid.scim.core.ConfigMgr;
 import io.netty.handler.codec.http.HttpHeaderNames;
 import io.netty.handler.codec.http.HttpResponseStatus;
+import io.quarkus.security.AuthenticationFailedException;
 import io.quarkus.security.identity.IdentityProviderManager;
 import io.quarkus.security.identity.SecurityIdentity;
 import io.quarkus.security.identity.request.AuthenticationRequest;
@@ -84,9 +85,7 @@ public class ScimAuthMechanism implements HttpAuthenticationMechanism {
             return Uni.createFrom().item(identity);
         }
 
-        String prefix = authz.substring(0,6).toLowerCase(Locale.ENGLISH);
-
-        if (prefix.equals("bearer")) {
+        if (authz.toLowerCase(Locale.ENGLISH).startsWith("bearer")) {
             if (!cmgr.isSecurityEnabled()) {
                 // Ignore the authorization and proceed as anonymous
                 SecurityIdentity identity = QuarkusSecurityIdentity.builder()
@@ -95,13 +94,27 @@ public class ScimAuthMechanism implements HttpAuthenticationMechanism {
                         .build();
                 return Uni.createFrom().item(identity);
             }
+            if (!cmgr.isAuthJwt()) {
+                logger.debug("Bearer token refused: scim.security.authen.jwt is false.");
+                return Uni.createFrom().failure(new AuthenticationFailedException());
+            }
             //Must be a JWT Token
-            return jdelegate.authenticate(context,identityProviderManager);
+            return requireIdentity(jdelegate.authenticate(context,identityProviderManager));
         }
 
         //Otherwise process as BasicAuth
-        return bdelegate.authenticate(context, identityProviderManager);
+        return requireIdentity(bdelegate.authenticate(context, identityProviderManager));
 
+    }
+
+    /**
+     * A delegate gives no identity when it cannot use the Authorization header. With security on that is an
+     * authentication failure, not an anonymous request.
+     */
+    private Uni<SecurityIdentity> requireIdentity(Uni<SecurityIdentity> result) {
+        if (!cmgr.isSecurityEnabled())
+            return result;
+        return result.onItem().ifNull().failWith(AuthenticationFailedException::new);
     }
 
     @Override

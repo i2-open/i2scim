@@ -27,6 +27,8 @@ import com.independentid.scim.resource.Meta;
 
 import java.io.*;
 import java.text.SimpleDateFormat;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.TimeZone;
 
 public class JsonUtil {
@@ -101,6 +103,17 @@ public class JsonUtil {
 	
 	public static JsonNode getJsonTree(byte[] inbytes) throws IOException {
 		return JsonUtil.getMapper().readTree(inbytes); 
+	}
+
+	/**
+	 * @param node A JSON object
+	 * @return A copy of the object's field names, so that fields may be removed from the object while the names are
+	 * read.
+	 */
+	public static List<String> fieldNames(JsonNode node) {
+		List<String> names = new ArrayList<>();
+		node.fieldNames().forEachRemaining(names::add);
+		return names;
 	}
 
 }

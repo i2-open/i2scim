@@ -16,18 +16,25 @@
 
 package com.independentid.scim.filter;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import com.independentid.scim.core.ConfigMgr;
+import com.independentid.scim.core.err.InvalidSyntaxException;
 import com.independentid.scim.core.err.ScimException;
 import com.independentid.scim.protocol.RequestCtx;
+import com.independentid.scim.protocol.ScimParams;
 import com.independentid.scim.protocol.ScimResponse;
 import com.independentid.scim.schema.SchemaManager;
 import com.independentid.scim.security.AccessManager;
+import com.independentid.scim.security.AciSet;
+import com.independentid.scim.serializer.JsonUtil;
 import io.quarkus.security.identity.SecurityIdentity;
 import jakarta.inject.Inject;
 import jakarta.servlet.*;
 import jakarta.servlet.annotation.WebFilter;
 import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletRequestWrapper;
 import jakarta.servlet.http.HttpServletResponse;
+import jakarta.ws.rs.HttpMethod;
 import org.apache.hc.core5.http.HttpEntity;
 import org.apache.hc.core5.http.HttpStatus;
 import org.apache.hc.core5.http.ParseException;
@@ -41,7 +48,10 @@ import org.apache.hc.core5.http.io.entity.EntityUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.util.HashMap;
+import java.util.Map;
 
 @WebFilter(filterName = "OpaFilter", urlPatterns = "/*")
 public class OpaSecurityFilter implements Filter {
@@ -148,39 +158,28 @@ public class OpaSecurityFilter implements Filter {
                 }
             }
 
-            String input = ctx.toOpaInput();
-            logger.debug("Calling OPA at: "+configMgr.getOpaUrl());
-            logger.debug("input:\n" + input);
-            HttpPost post = new HttpPost(configMgr.getOpaUrl());
-            StringEntity body = new StringEntity(input, ContentType.APPLICATION_JSON);
-            post.setEntity(body);
-            try {
-                CloseableHttpResponse resp = opaClient.execute(post);
-                if (resp.getCode() == HttpStatus.SC_OK) {
-                    HttpEntity entity = resp.getEntity();
-                    if (entity == null) {
-                        logger.error("Error calling OpenPolicyAgent: OPA may not be properly configured.");
-                        ((HttpServletResponse)response).setStatus(HttpServletResponse.SC_INTERNAL_SERVER_ERROR);
-                        return;
-                    }
-                    String result = EntityUtils.toString(entity);
-                    if (result.isEmpty() || result.equals("{}")) {
-                        logger.error("Error calling OpenPolicyAgent: OPA may not be properly configured.");
-                        ((HttpServletResponse)response).setStatus(HttpServletResponse.SC_INTERNAL_SERVER_ERROR);
-                        return;
-                    }
+            if (HttpMethod.POST.equals(((HttpServletRequest) request).getMethod())
+                    && ctx.isBulkRequest()) {
+                filterBulkRequest(ctx, (HttpServletRequest) request, (HttpServletResponse) response, chain);
+                return;
+            }
 
-                    logger.debug("Result:\n"+result);
-                    resp.close();
-                    if (accessManager.filterRequestOpaAcis(ctx,result)) {
-                        chain.doFilter(request,response);
-                        return;
-                    }
-                    ((HttpServletResponse)response).setStatus(ScimResponse.ST_UNAUTHORIZED);
+            try {
+                String result = askPolicy(ctx);
+                if (accessManager.filterRequestOpaAcis(ctx,result)) {
+                    chain.doFilter(request,response);
+                    return;
                 }
+                // Refused by policy: no further chain processing
+                if (identity.isAnonymous() || ctx.isAnonymous())
+                    ((HttpServletResponse)response).setStatus(ScimResponse.ST_UNAUTHORIZED);
+                else
+                    ((HttpServletResponse)response).setStatus(ScimResponse.ST_FORBIDDEN);
+                return;
             } catch (IOException | ParseException e) {
                 logger.error("Error calling OpenPolicyAgent: "+e.getMessage(),e);
                 ((HttpServletResponse)response).setStatus(HttpServletResponse.SC_INTERNAL_SERVER_ERROR);
+                return;
             }
 
 
@@ -188,6 +187,114 @@ public class OpaSecurityFilter implements Filter {
 
         // security disabled, just carry on
         chain.doFilter(request,response);
+    }
+
+    /**
+     * Asks the policy about a request.
+     * @param ctx The context of the request, or of one operation of a Bulk request.
+     * @return The answer.
+     * @throws IOException    if the policy endpoint could not be reached, or gave an error status or an empty answer.
+     * @throws ParseException if the answer could not be read.
+     */
+    private String askPolicy(RequestCtx ctx) throws IOException, ParseException {
+        String input = ctx.toOpaInput();
+        logger.debug("Calling OPA at: "+configMgr.getOpaUrl());
+        logger.debug("input:\n" + input);
+        HttpPost post = new HttpPost(configMgr.getOpaUrl());
+        post.setEntity(new StringEntity(input, ContentType.APPLICATION_JSON));
+        try (CloseableHttpResponse resp = opaClient.execute(post)) {
+            if (resp.getCode() != HttpStatus.SC_OK) {
+                EntityUtils.consume(resp.getEntity());
+                throw new IOException("The policy endpoint answered with status " + resp.getCode() + ".");
+            }
+            HttpEntity entity = resp.getEntity();
+            String result = (entity == null) ? "" : EntityUtils.toString(entity);
+            if (result.isEmpty() || result.equals("{}"))
+                throw new IOException("OPA may not be properly configured.");
+            logger.debug("Result:\n"+result);
+            return result;
+        }
+    }
+
+    /**
+     * Asks the policy about each operation of a Bulk request before the request runs, and passes the answers on with the
+     * request. An operation the policy does not allow is left without access rules and is refused in its own entry.
+     */
+    private void filterBulkRequest(RequestCtx bulkCtx, HttpServletRequest request, HttpServletResponse response,
+                                   FilterChain chain) throws IOException, ServletException {
+        byte[] body;
+        JsonNode operations;
+        try {
+            body = request.getInputStream().readAllBytes();
+            operations = JsonUtil.getJsonTree(body).path(ScimParams.ATTR_PATCH_OPS);
+        } catch (IOException e) {
+            ScimSecurityFilter.sendScimError(response, new InvalidSyntaxException(
+                    "Unable to parse request body (JSON format body expected)."));
+            return;
+        }
+
+        // The Bulk request itself has no access rules: only its operations are decided on.
+        bulkCtx.setAciSet(new AciSet(bulkCtx.getPath(), bulkCtx.getRight()));
+        Map<Integer, AciSet> answers = new HashMap<>();
+        bulkCtx.setBulkAccess(identity, (opCtx, index) -> answers.get(index));
+        // A request with too many operations is refused as a whole when it is parsed, so the policy is not asked.
+        if (operations.isArray() && operations.size() <= configMgr.getBulkMaxOps()) {
+            try {
+                for (int i = 0; i < operations.size(); i++) {
+                    RequestCtx opCtx;
+                    try {
+                        opCtx = new RequestCtx(operations.get(i), schemaManager, false);
+                    } catch (ScimException | RuntimeException e) {
+                        continue; // a malformed operation is reported in its own entry when the request runs
+                    }
+                    opCtx.initFromBulk(bulkCtx, i);
+                    String result = askPolicy(opCtx);
+                    if (accessManager.filterRequestOpaAcis(opCtx, result))
+                        answers.put(i, opCtx.getAcis());
+                }
+            } catch (IOException | ParseException e) {
+                logger.error("Error calling OpenPolicyAgent: "+e.getMessage(),e);
+                response.setStatus(HttpServletResponse.SC_INTERNAL_SERVER_ERROR);
+                return;
+            }
+        }
+        chain.doFilter(new BufferedBodyRequest(request, body), response);
+    }
+
+    /** A request whose body has been read already and is served again from memory. */
+    private static class BufferedBodyRequest extends HttpServletRequestWrapper {
+        private final byte[] body;
+
+        BufferedBodyRequest(HttpServletRequest request, byte[] body) {
+            super(request);
+            this.body = body;
+        }
+
+        @Override
+        public ServletInputStream getInputStream() {
+            ByteArrayInputStream input = new ByteArrayInputStream(body);
+            return new ServletInputStream() {
+                @Override
+                public int read() {
+                    return input.read();
+                }
+
+                @Override
+                public boolean isFinished() {
+                    return input.available() == 0;
+                }
+
+                @Override
+                public boolean isReady() {
+                    return true;
+                }
+
+                @Override
+                public void setReadListener(ReadListener listener) {
+                    throw new UnsupportedOperationException("The request body is read synchronously.");
+                }
+            };
+        }
     }
 
     /**

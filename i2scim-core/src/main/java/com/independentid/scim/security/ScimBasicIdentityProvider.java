@@ -48,6 +48,8 @@ import io.micrometer.core.annotation.Timed;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.util.Collection;
 import java.util.Iterator;
 
@@ -79,7 +81,10 @@ public class ScimBasicIdentityProvider implements IdentityProvider<UsernamePassw
     @Counted(value = "scim.auth.root",description = "Number of times root has authenticated via basic auth")
     public Uni<SecurityIdentity> doRootAuthentication(String userName, PasswordCredential cred) {
         String pwd = new String(cred.getPassword());
-        if (pwd.equals(cmgr.getRootPassword())) {
+        String rootPwd = cmgr.getRootPassword();
+        // MessageDigest.isEqual takes the same time wherever the values differ.
+        if (rootPwd != null && MessageDigest.isEqual(pwd.getBytes(StandardCharsets.UTF_8),
+                rootPwd.getBytes(StandardCharsets.UTF_8))) {
             SecurityIdentity identity = QuarkusSecurityIdentity.builder()
                     .setPrincipal(new BasicUserPrincipal(userName))
                     .addRole("root")
@@ -120,13 +125,11 @@ public class ScimBasicIdentityProvider implements IdentityProvider<UsernamePassw
         if (pwd.contains("\"")) // check for embedded quotes for injection attack
             return Uni.createFrom().failure(new AuthenticationFailedException("Invalid password detected"));
 
-        String filter  //URLEncoder.encode("UserName eq \"" + user + "\" and password eq \"" + pwd + "\"", StandardCharsets.UTF_8);
-        //        = "userName eq \""+user+"\" and password eq \""+pwd+"\"";
-                = "userName eq \""+user+"\"";   // cannot search for a password value directly
-
         RequestCtx ctx;
         try {
-            ctx = new RequestCtx("/Users", null, filter, smgr);
+            ctx = new RequestCtx("/Users", null, null, smgr);
+            // The user name is one comparison value. The filter removes one pair of enclosing quotes, so add a pair here.
+            ctx.appendFilter(new AttributeFilter("userName", AttributeFilter.FILTEROP_EQ, "\"" + user + "\"", ctx));
         } catch (ScimException e) {
             logger.warn("Exception creating search filter for user " + user + ": " + e.getLocalizedMessage(), e);
             return Uni.createFrom().failure(new AuthenticationFailedException());

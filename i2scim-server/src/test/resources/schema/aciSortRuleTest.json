@@ -1,0 +1,36 @@
+{
+  "acis": [
+    {
+      "path" : "/",
+      "name" : "Administrators can read and search all records and operational attributes",
+      "targetAttrs" : "*",
+      "rights" : "read, search",
+      "actors" : [
+        "role=root admin full"
+      ]
+    },
+    {
+      "path" : "/",
+      "name" : "Root can update all systems",
+      "targetAttrs" : "*",
+      "rights" : "add, modify, delete",
+      "actors" : [
+        "role=root admin full"
+      ]
+    },
+    {
+      "path" : "/Users",
+      "name" : "Users can read the user name and display name of Users",
+      "targetAttrs" : "username, displayName",
+      "rights" : "read",
+      "actors" : ["role=user"]
+    },
+    {
+      "path" : "/Users",
+      "name" : "Users can compare the user name and title of Users",
+      "targetAttrs" : "username, title",
+      "rights" : "search",
+      "actors" : ["role=user"]
+    }
+  ]
+}

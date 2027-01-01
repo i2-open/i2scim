@@ -15,6 +15,7 @@
 
 package com.independentid.signals;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import com.independentid.scim.backend.BackendException;
 import com.independentid.scim.backend.BackendHandler;
 import com.independentid.scim.core.ConfigMgr;
@@ -51,6 +52,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.atomic.AtomicInteger;
 
 @Startup
 @Singleton
@@ -146,6 +148,9 @@ public class SignalsEventHandler implements IEventHandler {
 
     boolean ready = false;
 
+    // True while the receive stream's configured issuer key has not been loaded. Nothing is polled until it is.
+    volatile boolean pollKeyPending = false;
+
     public SignalsEventHandler() {
         logger.info("Signals Event Handler constructor called.");
     }
@@ -164,6 +169,8 @@ public class SignalsEventHandler implements IEventHandler {
             logger.error("Problem opening event steam client: " + e.getMessage(), e);
             throw new RuntimeException(e);
         }
+        logStreamsWithoutKey();
+        checkConfiguredPollKey();
 
         List<String> rcvCfgTypes;
         if (rcvTypes.isPresent()) {
@@ -228,9 +235,41 @@ public class SignalsEventHandler implements IEventHandler {
         ready = true;
     }
 
+    /**
+     * Stream keys are optional. A stream that has none configured is reported once at start-up.
+     */
+    private void logStreamsWithoutKey() {
+        PollStream poll = ssfClient.getPollStream();
+        if (poll != null && poll.enabled
+                && "NONE".equals(configProps.rcvIssJwksUrl) && "NONE".equals(configProps.rcvIssJwksJson)) {
+            logger.warn("Signals poll stream (id={}, endpoint={}) has no issuer key configured: received events are not verified",
+                    streamLabel(poll.streamId), poll.endpointUrl);
+        }
+        PushStream push = ssfClient.getPushStream();
+        if (push != null && push.enabled
+                && "NONE".equals(configProps.pubPemPath) && "NONE".equals(configProps.pubPemValue)) {
+            logger.warn("Signals push stream (id={}, endpoint={}) has no signing key configured: published events are unsigned",
+                    streamLabel(push.streamId), push.endpointUrl);
+        }
+    }
+
+    /**
+     * An issuer key value given in configuration does not change while the server runs, so there is nothing to retry: when
+     * it cannot be used the poll stream is not started.
+     */
+    private void checkConfiguredPollKey() {
+        PollStream poll = ssfClient.getPollStream();
+        if (poll == null || !poll.enabled || poll.issuerKey != null
+                || !"NONE".equals(configProps.rcvIssJwksUrl) || "NONE".equals(configProps.rcvIssJwksJson))
+            return;
+        logger.error("Signals poll stream (id={}, endpoint={}) not started, configuration error: no key for issuer {} could be read from scim.signals.rcv.iss.jwksJson",
+                streamLabel(poll.streamId), poll.endpointUrl, configProps.rcvIss);
+        poll.state.transitionTo(StreamStatus.DISABLED, "issuer key value could not be read");
+    }
+
     private PendingPushStore createPendingPushStore() {
         if (MONGO_PROVIDER_FQCN.equals(providerClassName)) {
-            logger.info("Creating MongoPendingPushStore (uri={}, db={})", mongoUri, mongoDbName);
+            logger.info("Creating MongoPendingPushStore (uri={}, db={})", ConfigMgr.redactMongoCredentials(mongoUri), mongoDbName);
             this.signalsMongoClient = MongoClients.create(mongoUri);
             MongoPendingPushStore store = new MongoPendingPushStore(signalsMongoClient, mongoDbName);
             store.init();
@@ -277,6 +316,8 @@ public class SignalsEventHandler implements IEventHandler {
      * The task self-cancels once every expected key is loaded so a remote
      * SSF JWKS endpoint that comes online late no longer needs a SCIM restart.
      * Cadence is {@code scim.signals.jwks.refresh.interval} (default 60s).
+     * Nothing is polled while the poll issuer key is missing; after
+     * {@code scim.signals.rcv.retry.max} failed fetches the poll stream is disabled.
      */
     private void installJwksKeyRefresh() {
         if (ssfClient == null) return;
@@ -290,6 +331,7 @@ public class SignalsEventHandler implements IEventHandler {
                 && !"NONE".equals(configProps.pubAudJwksUrl)
                 && push.receiverKey == null;
 
+        pollKeyPending = wantsPollKey;
         if (!wantsPollKey && !wantsPushKey) return;
 
         String key = "jwks-refresh";
@@ -297,15 +339,25 @@ public class SignalsEventHandler implements IEventHandler {
         logger.warn("JWKS key(s) missing at boot (poll-issuer={}, push-receiver={}); scheduling refresh every {}ms",
                 wantsPollKey, wantsPushKey, intervalMs);
 
+        // The fetch made at boot is the first one.
+        AtomicInteger failedFetches = new AtomicInteger(1);
         scheduler.scheduleJwksRefresh(key, () -> {
             boolean stillMissing = false;
-            if (poll != null && poll.enabled
-                    && !"NONE".equals(configProps.rcvIssJwksUrl)
-                    && poll.issuerKey == null) {
-                java.security.PublicKey reloaded = configProps.getIssuerPublicKey();
+            if (pollKeyPending && poll.state.getStatus() != StreamStatus.DISABLED) {
+                java.security.PublicKey reloaded = null;
+                try {
+                    reloaded = configProps.getIssuerPublicKey();
+                } catch (RuntimeException e) {
+                    logger.warn("Could not read poll issuer key: {}", e.toString());
+                }
                 if (reloaded != null) {
                     poll.issuerKey = reloaded;
+                    pollKeyPending = false;
                     logger.info("JWKS refresh loaded poll issuer key (kid={})", configProps.rcvIss);
+                } else if (failedFetches.incrementAndGet() >= configProps.rcvRetryMax) {
+                    logger.error("Signals poll stream (id={}, endpoint={}) disabled: issuer key not loaded after {} attempts",
+                            streamLabel(poll.streamId), poll.endpointUrl, failedFetches.get());
+                    poll.state.transitionTo(StreamStatus.DISABLED, "issuer key could not be loaded");
                 } else {
                     stillMissing = true;
                 }
@@ -322,7 +374,8 @@ public class SignalsEventHandler implements IEventHandler {
                 }
             }
             if (!stillMissing) {
-                logger.info("JWKS refresh: all expected keys loaded; cancelling refresh task");
+                logger.info("JWKS refresh: {}; cancelling refresh task",
+                        pollKeyPending ? "poll issuer key not loaded" : "all expected keys loaded");
                 scheduler.cancelJwksRefresh(key);
             }
         }, Duration.ofMillis(intervalMs));
@@ -361,7 +414,7 @@ public class SignalsEventHandler implements IEventHandler {
             if (push.client == null) push.setSslContext(null);
             push.statusResolver = new StatusEndpointResolver(push.client);
             push.issuerKeyReloader = configProps::getIssuerPrivateKey;
-            String key = "push:" + (push.streamId == null ? "default" : push.streamId);
+            String key = "push:" + streamLabel(push.streamId);
             Runnable idleVerifyRun = () -> runIdleVerify(push);
             push.state.addTransitionListener((oldS, newS) -> {
                 if (newS == StreamStatus.PAUSED) {
@@ -387,7 +440,7 @@ public class SignalsEventHandler implements IEventHandler {
         if (poll != null && poll.enabled) {
             if (poll.client == null) poll.setSslContext(null);
             poll.statusResolver = new StatusEndpointResolver(poll.client);
-            String key = "poll:" + (poll.streamId == null ? "default" : poll.streamId);
+            String key = "poll:" + streamLabel(poll.streamId);
             poll.state.addTransitionListener((oldS, newS) -> {
                 if (newS == StreamStatus.PAUSED) {
                     scheduler.schedulePausedRecheck(key, poll::pausedRecheck,
@@ -423,6 +476,12 @@ public class SignalsEventHandler implements IEventHandler {
         if (txn instanceof SecurityEventToken) {
             SecurityEventToken event = (SecurityEventToken) txn;
             String jti = event.getJti();
+            String refusal = checkIssuerAndAudience(event);
+            if (refusal != null) {
+                logger.warn("Received SET jti={} not applied: {}", jti, refusal);
+                recordAck(this.pendingAckStore, ssfClient.getPollStream(), jti);
+                return;
+            }
             Operation op = mapper.MapSetToOperation(event, configMgr.getSchemaManager());
             if (logger.isDebugEnabled())
                 logger.debug("\tReceived SCIM Event:\n" + event.toPrettyString());
@@ -455,6 +514,44 @@ public class SignalsEventHandler implements IEventHandler {
             pool.addJobAndWait(op);
             recordAck(this.pendingAckStore, ssfClient.getPollStream(), jti);
         }
+    }
+
+    /**
+     * Compares a received event with the issuer and audience configured for the receive stream. A setting left at its default is
+     * not compared.
+     *
+     * @return null when the event is acceptable, otherwise the reason it is not.
+     */
+    private String checkIssuerAndAudience(SecurityEventToken event) {
+        if (isConfigured(configProps.rcvIss)) {
+            JsonNode iss = event.toJsonNode().get("iss");
+            if (iss == null || !configProps.rcvIss.equals(iss.asText()))
+                return "issuer does not match scim.signals.rcv.iss";
+        }
+        if (isConfigured(configProps.rcvAud) && !hasConfiguredAudience(event.toJsonNode().get("aud")))
+            return "audience does not match scim.signals.rcv.aud";
+        return null;
+    }
+
+    /** An event may name one audience or several, and so may the setting (comma separated). One in common is enough. */
+    private boolean hasConfiguredAudience(JsonNode aud) {
+        if (aud == null) return false;
+        for (String wanted : configProps.rcvAud.split(",")) {
+            if (aud.isTextual() && wanted.trim().equals(aud.asText())) return true;
+            for (JsonNode item : aud) {
+                if (wanted.trim().equals(item.asText())) return true;
+            }
+        }
+        return false;
+    }
+
+    /** The name a stream is known by in logs and task keys: its id, or "default" when it has none. */
+    private static String streamLabel(String streamId) {
+        return streamId == null ? "default" : streamId;
+    }
+
+    private static boolean isConfigured(String value) {
+        return value != null && !value.isBlank() && !"DEFAULT".equals(value);
     }
 
     public FifoCache<Operation> getSendErrorOps() { return sendErrorOps; }

@@ -31,6 +31,7 @@ import com.independentid.scim.security.AciSet;
 import com.independentid.scim.security.ScimBasicIdentityProvider;
 import com.independentid.scim.serializer.JsonUtil;
 import io.quarkus.security.identity.SecurityIdentity;
+import io.quarkus.security.runtime.QuarkusSecurityIdentity;
 import io.smallrye.jwt.auth.principal.JWTCallerPrincipal;
 import jakarta.servlet.ServletContext;
 import jakarta.servlet.http.HttpServletRequest;
@@ -47,6 +48,7 @@ import java.text.ParseException;
 import java.text.SimpleDateFormat;
 import java.time.Instant;
 import java.util.*;
+import java.util.function.BiFunction;
 
 import static com.independentid.scim.security.AccessControl.Rights;
 
@@ -132,6 +134,16 @@ public class RequestCtx {
     private Principal principal = null;
     private ArrayList<String> secRoles = null;
     private AciSet acis = null;
+
+    // Set on the context of a Bulk request: its caller, and the access rules for one of its operations, given the context and
+    // the zero-based position of that operation.
+    private SecurityIdentity bulkCaller = null;
+    private BiFunction<RequestCtx, Integer, AciSet> bulkAcis = null;
+
+    // Set on the context of an operation in a Bulk request: whether the Bulk request came without credentials, and its HTTP
+    // request.
+    private Boolean bulkAnonymous = null;
+    private HttpServletRequest bulkReq = null;
 
     boolean isMe = false;
 
@@ -688,6 +700,13 @@ public class RequestCtx {
     }
 
     /**
+     * @return true when the request is addressed to the Bulk endpoint.
+     */
+    public boolean isBulkRequest() {
+        return ScimParams.PATH_BULK.equals("/" + getResourceContainer());
+    }
+
+    /**
      * @param endpoint the endpoint/resource type minus the initial slash. Use "/" to indicate root level.
      */
     public void setResourceContainer(String endpoint) {
@@ -788,6 +807,16 @@ public class RequestCtx {
      */
     public String getPathId() {
         return this.id;
+    }
+
+    /**
+     * Used by a Bulk request to point an operation whose path refers to a bulkId, as in /Groups/bulkId:g1, at the
+     * resource created under that bulkId.
+     * @param resourceId The identifier of the resource the path now addresses.
+     */
+    public void setPathId(String resourceId) {
+        this.id = resourceId;
+        this.path = "/" + this.endpoint + "/" + resourceId;
     }
 
     public Filter getFilter() {
@@ -1000,8 +1029,18 @@ public class RequestCtx {
 
         ObjectNode http = JsonUtil.getMapper().createObjectNode();
         node.set("http",http);
-        http.put("method",getHttpServletRequest().getMethod());
-        http.put("uri",req.getRequestURI());
+        // An operation of a Bulk request is described as the equivalent single request.
+        HttpServletRequest req = (this.bulkReq != null) ? this.bulkReq : this.req;
+        String path = getPath();
+        if (this.bulkReq != null) {
+            if (!path.startsWith("/"))
+                path = "/" + path;
+            http.put("method",this.bulkMethod);
+            http.put("uri",req.getRequestURI().replaceFirst(ScimParams.PATH_BULK + ".*$","") + path);
+        } else {
+            http.put("method",req.getMethod());
+            http.put("uri",req.getRequestURI());
+        }
 
         http.put("remoteHost",req.getRemoteHost());
         http.put("remotePort",req.getRemotePort());
@@ -1012,6 +1051,8 @@ public class RequestCtx {
         Enumeration<String> headerNames = req.getHeaderNames();
         while (headerNames.hasMoreElements()) {
             String name = headerNames.nextElement();
+            if (name.equalsIgnoreCase(HttpHeaders.AUTHORIZATION))
+                continue; // credentials are not part of the policy input
             headers.put(name,req.getHeader(name));
         }
         Principal principal = getPrincipal();
@@ -1066,8 +1107,6 @@ public class RequestCtx {
                         claimsNode.put(claim, jwtPrincicpal.getClaim(claim).toString());
                 }
                  */
-
-                authNode.put("token",jwtPrincicpal.getRawToken());
             } else {
                 // unknown type... handle it generically
                 authNode.put("type",principal.getClass().getSimpleName());
@@ -1084,8 +1123,8 @@ public class RequestCtx {
         }
 
 
-        if (getPath() != null)
-            node.put("path",getPath());
+        if (path != null)
+            node.put("path",path);
         if (getResourceContainer() != null)
             node.put("container",getResourceContainer());
         if (getPathId() != null)
@@ -1123,7 +1162,46 @@ public class RequestCtx {
         return node.toPrettyString();
     }
 
+    /**
+     * Used by a security filter on the context of a Bulk request. The operations run on a pool thread, where the
+     * injected identity can't be read, so a copy of the caller is kept here.
+     * @param caller   The identity making the request.
+     * @param bulkAcis Supplies the access rules that apply to an operation of the request, given its own context and its
+     *                 zero-based position in the request.
+     */
+    public void setBulkAccess(SecurityIdentity caller, BiFunction<RequestCtx, Integer, AciSet> bulkAcis) {
+        this.bulkCaller = QuarkusSecurityIdentity.builder(caller).build();
+        this.bulkAcis = bulkAcis;
+    }
+
+    /**
+     * Gives an operation of a Bulk request the caller of that request, the right its method needs and the access rules
+     * for its own path. When no security filter supplied rules for the request, the operation is left with none.
+     * @param bulkCtx The context of the Bulk request.
+     * @param index   The zero-based position of the operation in the Bulk request.
+     */
+    public void initFromBulk(RequestCtx bulkCtx, int index) {
+        if (bulkCtx.bulkCaller != null)
+            setSecSubject(bulkCtx.bulkCaller);
+        this.bulkAnonymous = bulkCtx.isAnonymous();
+        this.bulkReq = bulkCtx.req;
+        switch (this.bulkMethod) {
+            case Operation.Bulk_Method_POST:
+                this.right = Rights.add;
+                break;
+            case Operation.Bulk_Method_DELETE:
+                this.right = Rights.delete;
+                break;
+            default:
+                this.right = Rights.modify;
+        }
+        if (bulkCtx.bulkAcis != null)
+            this.acis = bulkCtx.bulkAcis.apply(this, index);
+    }
+
     public boolean isAnonymous() {
+        if (this.bulkAnonymous != null)
+            return this.bulkAnonymous;
         if (this.req == null)
             return true;
         return this.req.getHeader(HttpHeaders.AUTHORIZATION) == null;

@@ -238,8 +238,8 @@ public class ScimGroupCRUDTest {
                 .contains("\"TEST Tour Guides\"");
 
         assertThat(body)
-                .as("still has original group US Employees")
-                .contains("\"US Employees\"");
+                .as("groups supplied by the client on create are ignored")
+                .doesNotContain("\"US Employees\"");
 
         System.out.println("Entry retrieved:\n" + body);
     }
@@ -263,8 +263,8 @@ public class ScimGroupCRUDTest {
                 .contains(grpUrl);
 
         assertThat(body)
-                .as("has displayname Tour Guides")
-                .contains("\"Tour Guides\"");
+                .as("has displayname TEST Tour Guides")
+                .contains("\"TEST Tour Guides\"");
 
         System.out.println("Entry retrieved:\n" + body);
     }

@@ -16,14 +16,19 @@
 
 package com.independentid.scim.security;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.independentid.scim.core.err.ScimException;
 import com.independentid.scim.op.*;
 import com.independentid.scim.protocol.Filter;
 import com.independentid.scim.protocol.JsonPatchOp;
+import com.independentid.scim.protocol.JsonPath;
 import com.independentid.scim.protocol.RequestCtx;
 import com.independentid.scim.resource.ScimResource;
 import com.independentid.scim.schema.Attribute;
+import com.independentid.scim.schema.Schema;
 import com.independentid.scim.schema.SchemaManager;
+import com.independentid.scim.serializer.JsonUtil;
 import io.quarkus.security.identity.SecurityIdentity;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -46,6 +51,9 @@ public class AciSet {
 
     private final AccessControl.Rights right;
 
+    /* The actor's search rules, when the request is sorted and this set is for another right. */
+    private AciSet sortAcis = null;
+
     public final HashSet<Attribute> opAttrsAllowed = new HashSet<>();
     public final HashSet<Attribute> opAttrsExcluded = new HashSet<>();
     public final HashSet<Attribute> retAttrsAllowed = new HashSet<>();
@@ -61,6 +69,14 @@ public class AciSet {
 
     public AccessControl.Rights getRight() {
         return this.right;
+    }
+
+    /**
+     * @param searchAcis The rules that grant the actor the search right on the request's path. An attribute may be sorted
+     *                   on when these rules allow it, whether or not the actor may read it.
+     */
+    public void setSortAcis(AciSet searchAcis) {
+        this.sortAcis = searchAcis;
     }
 
     /**
@@ -262,13 +278,32 @@ public class AciSet {
         if (hasAcis() && right.equals(AccessControl.Rights.add)) {
             ScimResource res = op.getTransactionResource();
 
-            for (Attribute attr : res.getAttributesPresent()) {
+            // Attributes the actor may not add are taken out of the request, so they are not stored.
+            for (Attribute attr : new ArrayList<>(res.getAttributesPresent())) {
                 if (isAttributeNotAllowed(attr))
-                    res.blockAttribute(attr);
+                    res.removeValue(attr);
             }
 
-            return isTargetFilterAllowed(res);
+            // A target filter that reads an attribute holding a Bulk reference can't be decided until the reference
+            // is resolved (docs/adr/0002). The operation is checked again then.
+            return isTargetFilterAllowed(res) || isTargetFilterUndecided(op.getPendingBulkReferences());
         }
+        return false;
+    }
+
+    /**
+     * @param pending The names, in lower case, of the attributes whose value awaits a bulkId yet to be resolved.
+     * @return True when a rule of the set has a target filter that reads one of those attributes.
+     */
+    private boolean isTargetFilterUndecided(Set<String> pending) {
+        if (pending.isEmpty())
+            return false;
+        for (AccessControl aci : this.acis)
+            for (Attribute attr : Filter.filterAttributes(aci.getTargetFilter())) {
+                Attribute top = attr.getParent() == null ? attr : attr.getParent();
+                if (pending.contains(top.getName().toLowerCase()))
+                    return true;
+            }
         return false;
     }
 
@@ -316,6 +351,17 @@ public class AciSet {
                         && !isAttrSetAllowed(filterAttrs))
                     return false;
             }
+            // Attributes a request is sorted on are checked for the search right, as filter attributes are. A list with
+            // no filter runs under the read right, so its sort attributes are checked against the actor's search rules.
+            String sortBy = ctx.getSortBy();
+            if (sortBy != null) {
+                AciSet comparable = right.equals(AccessControl.Rights.search) ? this : sortAcis;
+                for (String name : sortBy.split(",")) {
+                    Attribute attr = ctx.getSchemaMgr().findAttribute(name, ctx);
+                    if (attr != null && (comparable == null || comparable.isAttributeNotAllowed(attr)))
+                        return false;
+                }
+            }
             List<Filter> tfilters = getTargetFilters(getAcis());
             if (!tfilters.isEmpty())
                 // There are target filters that must be applied. Modify the request context with the targetFilter values.
@@ -332,9 +378,10 @@ public class AciSet {
             RequestCtx ctx = op.getRequestCtx();
 
             ScimResource res = op.getTransactionResource();
-            for (Attribute attr : res.getAttributesPresent()) {
+            // Attributes the actor may not modify are taken out of the request, so their stored values are kept.
+            for (Attribute attr : new ArrayList<>(res.getAttributesPresent())) {
                 if (isAttributeNotAllowed(attr))
-                    res.blockAttribute(attr);
+                    res.removeValue(attr);
             }
             List<Filter> tfilters = getTargetFilters(acis);
             if (!tfilters.isEmpty())
@@ -358,16 +405,36 @@ public class AciSet {
             Iterator<JsonPatchOp> iter = op.getPatchRequest().iterator();
             while (iter.hasNext()) {
                 JsonPatchOp pop = iter.next();
-                if (pop.path == null) {  // Path omitted cases mean value contains top-level attributes.
+                if (pop.path == null || pop.path.isEmpty()) {  // Path omitted or empty: value contains top-level attributes.
                     if (pop.jsonValue == null)
                         continue;  // probably invalid, we will allow to fail later
-                    Iterator<String> fiter = pop.jsonValue.fieldNames();
+                    // Fields are removed below, so iterate over a snapshot of the names.
+                    List<String> fields = JsonUtil.fieldNames(pop.jsonValue);
+                    Iterator<String> fiter = fields.iterator();
                     boolean invalid = false;
                     while (fiter.hasNext()) {
                         String field = fiter.next();
                         Attribute attr = schemaManager.findAttribute(field,ctx);
-                        if (attr == null)
+                        if (attr == null) {
+                            // An extension schema key holds attributes of its own: check each of them.
+                            Schema ext = schemaManager.getSchemaById(field);
+                            JsonNode extNode = pop.jsonValue.get(field);
+                            if (ext != null && extNode instanceof ObjectNode) {
+                                ObjectNode extValues = (ObjectNode) extNode;
+                                for (String extField : JsonUtil.fieldNames(extValues)) {
+                                    Attribute extAttr = ext.getAttribute(extField);
+                                    if (extAttr != null && isAttributeNotAllowed(extAttr))
+                                        extValues.remove(extField);
+                                }
+                                if (extValues.isEmpty() && pop.jsonValue instanceof ObjectNode) {
+                                    ObjectNode onode = (ObjectNode) pop.jsonValue;
+                                    onode.remove(field);
+                                    if (onode.isEmpty())
+                                        return false;
+                                }
+                            }
                             continue;  //undefined attribute, ignore it for now
+                        }
                         if (isAttributeNotAllowed(attr)) {
                             if (pop.jsonValue instanceof ObjectNode) {
                                 ObjectNode onode = (ObjectNode) pop.jsonValue;
@@ -381,20 +448,22 @@ public class AciSet {
                             return false;
                     }
                 } else {  // This is a single attribute operation
-                    String attributeName = pop.path;
-                    if (pop.path.contains("[")) {
-                        attributeName = pop.path.substring(0, pop.path.indexOf("["));
-                        int vend = pop.path.indexOf(']');
-                        if (pop.path.length() > vend + 1) {
-                            String sub = pop.path.substring(vend + 1);
-                            attributeName = attributeName + sub;
-                        }
+                    // The path is resolved the way the patch is applied, so the attribute checked is the one changed.
+                    Attribute attr;
+                    try {
+                        JsonPath jpath = new JsonPath(pop, ctx);
+                        attr = jpath.getNamedAttribute();
+                    } catch (ScimException e) {
+                        continue;
                     }
-                    Attribute attr = schemaManager.findAttribute(attributeName, ctx);
                     if (attr == null)
                         continue;
-                    if (isAttributeNotAllowed(attr))
-                        return false;
+                    if (isAttributeNotAllowed(attr)) {
+                        // A sub-attribute may be modified when the rules list its parent attribute.
+                        Attribute parent = attr.isChild() ? attr.getParent() : null;
+                        if (isOpAllAttrs || parent == null || !opAttrsAllowed.contains(parent))
+                            return false;
+                    }
                 }
             }
 

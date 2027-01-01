@@ -142,7 +142,8 @@ public class MongoProvider implements IScimProvider {
 				URI newUrl = new URI(mUrl.getScheme()+"://"+userInfo+"@"+mUrl.getAuthority()+ mUrl.getRawPath());
 				dbUrl = newUrl.toString();
 			} catch (URISyntaxException e) {
-				logger.error("Received exception: "+e.getMessage(),e);
+				// The exception text holds the whole address, so only its reason is logged.
+				logger.error("The Mongo user name and password could not be added to the address: "+e.getReason());
 			}
 		} else {
 			if (!dbUrl.contains("@"))
@@ -466,7 +467,8 @@ public class MongoProvider implements IScimProvider {
 				continue; // do the next type
 				//return new ListResponse(ctx, maxResults);
 
-			while (iter.hasNext()) {
+			// One match more than the limit is enough to report too many results, so reading stops there.
+			while (iter.hasNext() && vals.size() <= maxResults) {
 				Document res = iter.next();
 
 				try {
@@ -479,6 +481,7 @@ public class MongoProvider implements IScimProvider {
 					return new ScimResponse(ScimResponse.ST_INTERNAL,e.getLocalizedMessage(),null);
 				}
 			}
+			iter.close(); // the cursor may not have been read to its end
 		}
 
 		if (vals.size() == 0)

@@ -43,6 +43,7 @@ import org.slf4j.LoggerFactory;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.RecursiveAction;
 
 /**
@@ -103,6 +104,11 @@ public class Operation extends RecursiveAction {
     // Async request support - transaction ID for event correlation
     private String txnId = null;
     private boolean asyncRequest = false;
+
+    // The attributes whose value awaits a bulkId yet to be resolved, see setPendingBulkReferences().
+    private Set<String> pendingBulkReferences = Set.of();
+    // True once the request has been parsed and checked, see prepare().
+    private boolean prepared = false;
 
     public static void initialize(ConfigMgr configMgr) {
         Operation.configMgr = configMgr;
@@ -487,6 +493,67 @@ public class Operation extends RecursiveAction {
     }
 
     /**
+     * Parses the request and runs the pre-operation plugins, which include the access checks, without performing the
+     * operation. A Bulk request calls this for each of its operations before it runs the first one. Otherwise it is
+     * part of {@link #compute()}, which does not repeat it.
+     */
+    void prepare() {
+        if (this.prepared || this.isError())
+            return;
+        this.prepared = true;
+        this.opState = OpState.preOp;
+        try {
+            if (logger.isTraceEnabled())
+                logger.trace("Start operation pre-proccesing ["
+                        + getClass().getSimpleName() + "]");
+            doPreOperation();
+
+            //Now that operation should be fully parsed, run the plugins (unless the request was rejected).
+            if (pluginHandler != null && !this.isError()) {
+                try {
+                    pluginHandler.doPreOperations(this);
+                } catch (ScimException e) {
+                    e.printStackTrace();
+                }
+            }
+        } catch (RuntimeException e) {
+            // An unexpected failure while parsing or validating the request is a client error.
+            this.finalState = this.opState;
+            this.err = mapUnexpectedFailure(this.opState, e);
+            this.opState = OpState.fatal;
+        }
+    }
+
+    /**
+     * Used by a Bulk request before the first check of an operation, to name the attributes of its data that hold a
+     * reference to a bulkId. Their values are not known until the reference is resolved.
+     * @param attributeNames The names, in lower case, of the top-level attributes holding a reference.
+     */
+    void setPendingBulkReferences(Set<String> attributeNames) {
+        this.pendingBulkReferences = attributeNames;
+    }
+
+    void clearPendingBulkReferences() {
+        this.pendingBulkReferences = Set.of();
+    }
+
+    /**
+     * @return The names, in lower case, of the attributes whose value awaits a bulkId that is yet to be resolved. Empty
+     * outside a Bulk request and once the references are resolved.
+     */
+    public Set<String> getPendingBulkReferences() {
+        return this.pendingBulkReferences;
+    }
+
+    /**
+     * Parses and checks the request again after its data was changed.
+     */
+    void prepareAgain() {
+        this.prepared = false;
+        prepare();
+    }
+
+    /**
      * This method is called by the thread pool to invoke the transaction lifecycle. Do not override this class!
      * <p>
      * The order of execution is: 1 doPredicateOperations - invokes any bulk requests that must occur before the current
@@ -502,10 +569,8 @@ public class Operation extends RecursiveAction {
             if (this.predicateOps.size() > 0)
                 doPredicateOperations();
 
-            if (this.isError())
+            if (this.isError() && !this.prepared)
                 return; // Nothing to do, parsing error
-
-            this.opState = OpState.preOp;
 
             // Check that predicate oeprations have completed. If not, wait.
 			/*
@@ -535,19 +600,7 @@ public class Operation extends RecursiveAction {
 			}
 			*/
 
-            if (logger.isTraceEnabled())
-                logger.trace("Start operation pre-proccesing ["
-                        + getClass().getSimpleName() + "]");
-            doPreOperation();
-
-            //Now that operation should be fully parsed, run the plugins (unless the request was rejected).
-            if (pluginHandler != null && !this.isError()) {
-                try {
-                    pluginHandler.doPreOperations(this);
-                } catch (ScimException e) {
-                    e.printStackTrace();
-                }
-            }
+            prepare();
 
             this.finalState = this.opState;
             if (!this.isError()) {

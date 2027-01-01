@@ -18,6 +18,7 @@
 package com.independentid.scim.security;
 
 import com.independentid.scim.core.ConfigMgr;
+import io.quarkus.security.AuthenticationFailedException;
 import io.quarkus.security.identity.AuthenticationRequestContext;
 import io.quarkus.security.identity.SecurityIdentity;
 import io.quarkus.security.identity.SecurityIdentityAugmentor;
@@ -85,7 +86,10 @@ public class ScimRoleAugmentor implements SecurityIdentityAugmentor {
 
         JWTCallerPrincipal jpal = (JWTCallerPrincipal) pal;
         Object val = jpal.getClaim(cmgr.getJwtScopeClaim());
-        assert val instanceof String;
+        if (!(val instanceof String)) {
+            logger.debug("Bearer token has no usable scope claim.");
+            throw new AuthenticationFailedException();
+        }
         String[] scopes = ((String) val).split(" ");
         for (String scope: scopes) {
             builder.addRole(scope);

@@ -1,0 +1,41 @@
+{
+  "acis": [
+    {
+      "path" : "/",
+      "name" : "Administrators can read, search, compare all records and operational attributes",
+      "targetAttrs" : "*",
+      "rights" : "read, search, compare",
+      "actors" : [
+        "role=root admin full"
+      ]
+    },
+    {
+      "path" : "/",
+      "name" : "Root can update all systems",
+      "targetAttrs" : "*",
+      "rights" : "add, modify, delete",
+      "actors" : [
+        "role=root admin full"
+      ]
+    },
+    {
+      "path" : "/Users",
+      "name" : "Enrollers can add users with some attributes",
+      "targetAttrs" : "userName, displayName, name, emails",
+      "rights" : "add",
+      "actors" : [
+        "role=enroller"
+      ]
+    },
+    {
+      "path" : "/Users",
+      "name" : "Cleaners can delete temporary users",
+      "targetFilter" : "userType eq temp",
+      "targetAttrs" : "*",
+      "rights" : "delete",
+      "actors" : [
+        "role=cleaner"
+      ]
+    }
+  ]
+}

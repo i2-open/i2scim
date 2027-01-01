@@ -165,7 +165,6 @@ public class ScimV2Servlet extends HttpServlet {
 		String path = reqPath(req);
 		//Used when jwks-certs needs to be served locally (usually for testing)
 		if (path.startsWith("/certs")) {
-			System.err.println("Cert path called: "+path);
 			/*
 			ServletOutputStream out = resp.getOutputStream();
 			InputStream instream = ConfigMgr.findClassLoaderResource(path);

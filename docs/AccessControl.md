@@ -86,16 +86,44 @@ An ACI is an Access Control Instruction expressed as a JSON object that has the 
 4. For `read`, `create`, `modify` (PUT or PATCH), `targetAttr` clauses may silently limit what may be changed or 
    added with the `targetattrs` parameter. In such cases, the unauthorized attributes are ignored and the operation may 
    proceed assuming the result matches resource schema restrictions (e.g. has values for required attributes). Note 
-   that for PATCH requests, a specific `modify` will return 'Unauthorized' if the modified 
-   attribute is not allowed.
+   that for PATCH requests, an operation whose `path` names an attribute that is not allowed refuses the whole request
+   with HTTP Status 403 (Forbidden), or 401 (Unauthorized) when the request is anonymous.
 5. `targetFilter` processing:  For a SCIM Create, targetFilter is applied to the new resource to be created. For all
    other operations, the filter is applied to the existing resource before the operation. When no objects match the
    targetFilter, a NotFound error is thrown.
 6. When a SCIM `filter` parameter is specified and no `search` right is allowed for the path, the server will 
-   return 'Unauthorized' or HTTP Status 404.
+   return HTTP Status 403 (Forbidden), or 401 (Unauthorized) when the request is anonymous.
 
 The server reads ACI configuration from a JSON file specified by the system property `scim.security.acis.path`. The
 default location is `schema/acis.json`.
+
+### Bulk Requests
+
+Each operation of a Bulk request (`POST /Bulk`) is authorized as if it were sent on its own: the ACIs that apply are 
+those of the operation's own path and right (for example `/Users` and `add` for a `POST` to `/Users`), for the caller 
+of the Bulk request. No ACI is needed for `/Bulk` itself.
+
+1. All operations are checked before the first one runs. An operation the ACIs refuse has HTTP Status 403 (Forbidden), 
+   or 401 (Unauthorized) when the request is anonymous, in its own entry of the Bulk response. The other operations 
+   still run.
+2. If the request has `failOnErrors` and the operations that fail this check reach it, no operation runs and the 
+   response lists only the failed operations. A refused operation counts toward `failOnErrors` wherever it is in the 
+   request. The server's `scim.bulk.max.errors` counts only failures at run time (see 
+   [Configuration](Configuration.md)).
+3. An anonymous Bulk request with no allowed operation is refused as a whole with HTTP Status 401.
+4. `targetAttrs` applies to each operation as it does to a single request: attributes that are not allowed are left 
+   out of a create or replace, and a PATCH whose `path` names an attribute that is not allowed is refused.
+5. An operation may refer to a resource created earlier in the same request with a `bulkId` reference, in an attribute 
+   value (for example a group member `bulkId:u1`) or in its path (for example `PATCH /Groups/bulkId:g1`; an i2scim 
+   extension). Two cases can't be decided until the reference is resolved, and are checked twice:
+   * A create whose `targetFilter` reads an attribute that holds a reference (for example a filter on 
+     `members.value`). The first check covers the path, right and `targetAttrs`. The `targetFilter` is applied once 
+     the reference is replaced with the real `id`.
+   * An operation whose path is a reference. The first check covers the resource type, right and `targetAttrs`. The 
+     `targetFilter` is applied to the resource once it is created.
+
+   A refusal on the second check is a 403 at run time: operations already run stay applied, and it counts toward 
+   `failOnErrors` and `scim.bulk.max.errors` as any other failure at run time.
 
 ### Example acis.json:
 
