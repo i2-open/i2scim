@@ -105,8 +105,9 @@ public class Operation extends RecursiveAction {
     private String txnId = null;
     private boolean asyncRequest = false;
 
-    // True once the request has been parsed and checked, see prepare().
+    // The attributes whose value awaits a bulkId yet to be resolved, see setPendingBulkReferences().
     private Set<String> pendingBulkReferences = Set.of();
+    // True once the request has been parsed and checked, see prepare().
     private boolean prepared = false;
 
     public static void initialize(ConfigMgr configMgr) {
@@ -524,9 +525,6 @@ public class Operation extends RecursiveAction {
     }
 
     /**
-     * Parses and checks the request again after its data was changed.
-     */
-    /**
      * Used by a Bulk request before the first check of an operation, to name the attributes of its data that hold a
      * reference to a bulkId. Their values are not known until the reference is resolved.
      * @param attributeNames The names, in lower case, of the top-level attributes holding a reference.
@@ -547,6 +545,9 @@ public class Operation extends RecursiveAction {
         return this.pendingBulkReferences;
     }
 
+    /**
+     * Parses and checks the request again after its data was changed.
+     */
     void prepareAgain() {
         this.prepared = false;
         prepare();

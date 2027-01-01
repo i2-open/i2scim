@@ -25,11 +25,11 @@ import com.independentid.scim.core.err.InvalidValueException;
 import com.independentid.scim.core.err.ScimException;
 import com.independentid.scim.core.err.TooLargeException;
 import com.independentid.scim.core.err.UnauthorizedException;
-import com.independentid.scim.security.AccessManager;
 import com.independentid.scim.protocol.BulkResponse;
 import com.independentid.scim.protocol.RequestCtx;
 import com.independentid.scim.protocol.ScimParams;
 import com.independentid.scim.schema.SchemaException;
+import com.independentid.scim.security.AccessManager;
 import com.independentid.scim.serializer.JsonUtil;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -236,7 +236,7 @@ public class BulkOps extends Operation implements IBulkIdResolver {
 		if (data == null)
 			return;
 		if (isBulkIdReference(data)) {
-			String name = data.asText().substring(PREFIX_BULKID.length());
+			String name = referenceName(data.asText());
 			if (!names.contains(name))
 				names.add(name);
 		} else if (data.isContainerNode())
@@ -244,9 +244,6 @@ public class BulkOps extends Operation implements IBulkIdResolver {
 				collectReferences(value, names);
 	}
 
-	/**
-	 * @return The names of the bulkIds an operation refers to; empty when it refers to none.
-	 */
 	/**
 	 * @return The names, in lower case, of the attributes in the data of an operation that hold a reference to a bulkId.
 	 * An attribute of a schema extension is named without the extension.
@@ -269,6 +266,9 @@ public class BulkOps extends Operation implements IBulkIdResolver {
 		return names;
 	}
 
+	/**
+	 * @return The names of the bulkIds an operation refers to; empty when it refers to none.
+	 */
 	private List<String> referencesOf(Operation op) {
 		List<String> names = this.bulkValMap.get(op);
 		return names == null ? List.of() : names;
@@ -289,14 +289,14 @@ public class BulkOps extends Operation implements IBulkIdResolver {
 
 	/**
 	 * Finds the operations that can be seen to fail before any of them runs: one that is malformed, that the caller's
-	 * access rules refuse, that refers to a bulkId no operation defines, that is part of a loop of references, or that
+	 * access rules refuse, that refers to a bulkId no operation defines or one whose operation creates no resource, that is part of a reference loop, or that
 	 * refers to an operation which is itself such a failure. Each is left with its own error.
 	 * @param runOrder The operations, each after those it refers to.
 	 */
 	private Set<Operation> findKnownFailures(List<Operation> runOrder) {
-		Set<Operation> loops = inReferenceLoops();
-		Set<Operation> known = new HashSet<>();
-		Set<Operation> fromLoop = new HashSet<>();
+		Set<Operation> inLoop = inReferenceLoops();
+		Set<Operation> knownFailures = new HashSet<>();
+		Set<Operation> failedByLoop = new HashSet<>();
 		for (Operation op : runOrder) {
 			if (!op.isError())
 				for (String name : referencesOf(op))
@@ -304,10 +304,14 @@ public class BulkOps extends Operation implements IBulkIdResolver {
 						op.setCompletionError(new InvalidValueException(
 								"Operation refers to a bulkId that no operation of the request defines: " + name));
 						break;
+					} else if (createsNoResource(this.bulkMap.get(name))) {
+						op.setCompletionError(new InvalidValueException(
+								"Operation refers to a bulkId whose operation creates no resource: " + name));
+						break;
 					}
-			if (!op.isError() && loops.contains(op)) {
-				op.setCompletionError(new ConflictException("Operation is part of a loop of bulkId references."));
-				fromLoop.add(op);
+			if (!op.isError() && inLoop.contains(op)) {
+				op.setCompletionError(new ConflictException("Operation is part of a reference loop of bulkIds."));
+				failedByLoop.add(op);
 			}
 			if (!op.isError()) {
 				op.setPendingBulkReferences(attributesHoldingReferences(op.node));
@@ -316,21 +320,21 @@ public class BulkOps extends Operation implements IBulkIdResolver {
 			if (!op.isError())
 				for (String name : referencesOf(op)) {
 					Operation defining = this.bulkMap.get(name);
-					if (!known.contains(defining))
+					if (!knownFailures.contains(defining))
 						continue;
-					if (fromLoop.contains(defining)) {
+					if (failedByLoop.contains(defining)) {
 						op.setCompletionError(new ConflictException(
-								"Operation refers to a bulkId that is part of a loop of bulkId references: " + name));
-						fromLoop.add(op);
+								"Operation refers to a bulkId that is part of a reference loop: " + name));
+						failedByLoop.add(op);
 					} else
 						op.setCompletionError(new InvalidValueException(
 								"Operation refers to a bulkId whose operation failed: " + name));
 					break;
 				}
 			if (op.isError())
-				known.add(op);
+				knownFailures.add(op);
 		}
-		return known;
+		return knownFailures;
 	}
 
 	/**
@@ -430,11 +434,9 @@ public class BulkOps extends Operation implements IBulkIdResolver {
 		if (bulkId == null)
 			return null;
 
-		String id;
-		if (bulkId.toLowerCase().startsWith(PREFIX_BULKID))
-			id = bulkId.substring(7);
-		else
+		if (!bulkId.toLowerCase().startsWith(PREFIX_BULKID))
 			return bulkId;
+		String id = referenceName(bulkId);
 		Operation op = this.bulkMap.get(id);
 		return (op == null) ? null : op.getResourceId();
 	}
@@ -450,11 +452,9 @@ public class BulkOps extends Operation implements IBulkIdResolver {
 		if (bulkId == null)
 			return null;
 
-		String id;
-		if (bulkId.toLowerCase().startsWith(PREFIX_BULKID))
-			id = bulkId.substring(7);
-		else
+		if (!bulkId.toLowerCase().startsWith(PREFIX_BULKID))
 			return bulkId;
+		String id = referenceName(bulkId);
 		Operation op = this.bulkMap.get(id);
 		return (op == null) ? null : op.getLocation();
 	}
@@ -474,23 +474,24 @@ public class BulkOps extends Operation implements IBulkIdResolver {
 		// Every operation is checked before the first one runs (docs/adr/0002). When the client sent failOnErrors and the
 		// failures known at this point reach it, none of the others is run or reported.
 		List<Operation> runOrder = inRunOrder();
-		Set<Operation> known = findKnownFailures(runOrder);
+		Set<Operation> knownFailures = findKnownFailures(runOrder);
 		boolean refused = false;
-		for (Operation op : known)
+		for (Operation op : knownFailures)
 			refused |= isRefused(op);
 		// With no operation it may perform, an anonymous request is asked to authenticate as a whole.
-		if (known.size() == this.ops.size() && refused && getRequestCtx().isAnonymous()) {
+		if (knownFailures.size() == this.ops.size() && refused && getRequestCtx().isAnonymous()) {
 			setCompletionError(new UnauthorizedException("No operation in the request is allowed without authentication."));
 			return;
 		}
-		boolean nothingRuns = this.failOnErrors > 0 && known.size() >= this.failOnErrors;
-		// The server's cap stops a request part-way, as the client's failOnErrors does; the lower of the two applies.
+		boolean nothingRuns = this.failOnErrors > 0 && knownFailures.size() >= this.failOnErrors;
+		// The server's cap stops a request part-way once that many operations have failed at run time. A failure known
+		// before anything runs does not count toward it, so the cap never leaves a request with nothing run.
 		int cap = configMgr.getBulkMaxErrors();
-		int stopAt = (this.failOnErrors > 0 && cap > 0) ? Math.min(this.failOnErrors, cap) : Math.max(this.failOnErrors, cap);
+		int runtimeFailures = 0;
 
 		List<Operation> reported = new ArrayList<>();
 		for (Operation op : runOrder) {
-			if (nothingRuns && !known.contains(op))
+			if (nothingRuns && !knownFailures.contains(op))
 				continue;
 			if (!op.isDone()) {
 				OpStat stat = op.getStats();
@@ -500,11 +501,24 @@ public class BulkOps extends Operation implements IBulkIdResolver {
 			}
 
 			reported.add(op);
-			if (isFailed(op))
+			if (isFailed(op)) {
 				this.opFailed++;
-			else
+				if (!knownFailures.contains(op))
+					runtimeFailures++;
+			} else
 				this.opCompleted++;
-			if (!nothingRuns && stopAt > 0 && this.opFailed >= stopAt)
+			if (nothingRuns)
+				continue;
+			// Every known failure counts toward the client's failOnErrors from the start, wherever it is in the request.
+			if (this.failOnErrors > 0 && knownFailures.size() + runtimeFailures >= this.failOnErrors) {
+				for (Operation failure : runOrder)
+					if (knownFailures.contains(failure) && !reported.contains(failure)) {
+						reported.add(failure);
+						this.opFailed++;
+					}
+				break;
+			}
+			if (cap > 0 && runtimeFailures >= cap)
 				break; // stop processing as we have had too many errors
 		}
 		// Entries are listed in the order the client sent the operations.
@@ -530,7 +544,7 @@ public class BulkOps extends Operation implements IBulkIdResolver {
 		String pathId = opCtx == null ? null : opCtx.getPathId();
 		if (pathId == null || !pathId.toLowerCase().startsWith(PREFIX_BULKID))
 			return null;
-		return pathId.substring(PREFIX_BULKID.length());
+		return referenceName(pathId);
 	}
 
 	/**
@@ -589,12 +603,20 @@ public class BulkOps extends Operation implements IBulkIdResolver {
 		return replaced;
 	}
 
+	/**
+	 * @param reference A Bulk reference, of the form bulkId:name.
+	 * @return The name of the bulkId it refers to.
+	 */
+	private static String referenceName(String reference) {
+		return reference.substring(PREFIX_BULKID.length());
+	}
+
 	private static boolean isBulkIdReference(JsonNode value) {
 		return value.isTextual() && value.asText().toLowerCase().startsWith(PREFIX_BULKID);
 	}
 
 	private String resolveBulkId(String reference) throws InvalidValueException {
-		Operation defining = this.bulkMap.get(reference.substring(PREFIX_BULKID.length()));
+		Operation defining = this.bulkMap.get(referenceName(reference));
 		String id = (defining == null || isFailed(defining)) ? null : defining.getResourceId();
 		if (id == null)
 			throw new InvalidValueException("BulkId could not be resolved due to prior error.");
@@ -606,6 +628,13 @@ public class BulkOps extends Operation implements IBulkIdResolver {
 	 */
 	private static boolean isFailed(Operation op) {
 		return op.isError() || (op.getScimResponse() != null && op.getScimResponse().getStatus() >= 400);
+	}
+
+	/**
+	 * A Bulk reference stands for the resource its defining operation creates. A PUT, PATCH or DELETE creates none.
+	 */
+	private static boolean createsNoResource(Operation defining) {
+		return defining instanceof PutOp || defining instanceof PatchOp || defining instanceof DeleteOp;
 	}
 
 	private static boolean isRefused(Operation op) {

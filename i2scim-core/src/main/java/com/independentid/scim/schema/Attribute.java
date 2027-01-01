@@ -25,6 +25,7 @@ import com.independentid.scim.serializer.ScimSerializer;
 
 import java.io.IOException;
 import java.util.*;
+import java.util.function.Predicate;
 
 /*
  * Attributes defines the set of attributes for a SCIM <code>Schema</code> object
@@ -149,7 +150,7 @@ public class Attribute implements ScimSerializer, Comparable<Attribute> {
      * @param test A condition on an attribute
      * @return true when the condition holds for this attribute or for one of the attributes it is nested in.
      */
-    public boolean isSelfOrParent(java.util.function.Predicate<Attribute> test) {
+    public boolean isSelfOrParent(Predicate<Attribute> test) {
         for (Attribute a = this; a != null; a = a.getParent())
             if (test.test(a))
                 return true;

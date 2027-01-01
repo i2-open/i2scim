@@ -66,7 +66,7 @@ Bulk
   response lists the entries in the order the client sent them.
 * **Checked first.** All operations are checked before the first one runs. An operation fails the
   check when it is malformed (400), refused by an access rule (403), refers to a `bulkId` that no
-  operation defines (400), is part of a loop of references or depends on one (409; loops are not
+  operation defines or that belongs to a `PUT`, `PATCH` or `DELETE` (400), is part of a reference loop or depends on one (409; loops are not
   resolved), or depends on an operation that failed the check (400).
 * **Error limit.** If the request has `failOnErrors` and the operations that failed the check reach
   it, nothing runs and only those operations are listed. Otherwise the good operations run.
@@ -74,7 +74,9 @@ Bulk
   does an operation whose reference points at one (400). Operations that were not run do not appear
   in the response. Without `failOnErrors` every operation is processed and reported.
 * **Server cap.** `scim.bulk.max.errors` now defaults to 0, which is off (it was 5). When set, it
-  stops a request part-way after that many errors. The lower of it and `failOnErrors` applies.
+  stops a request part-way after that many operations have failed at run time. Operations that
+  failed the check do not count toward it, so it never leaves a request with nothing run. It
+  applies beside `failOnErrors`; whichever is reached first stops the request.
 * **References.** `bulkId` references are resolved in attribute values and in paths, for example
   `PATCH /Groups/bulkId:g1` to change a group created in the same request (also `PUT` and
   `DELETE`). References in paths are an i2scim extension and other SCIM servers may reject them.

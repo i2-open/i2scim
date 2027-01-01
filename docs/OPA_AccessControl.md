@@ -148,7 +148,7 @@ request itself.
   is anonymous) in its own entry of the Bulk response, and the other operations are still processed. If the request has 
   `failOnErrors` and the operations known to fail before any runs, the refused ones included, reach it, no operation 
   is run and only those operations are reported. The server's `scim.bulk.max.errors` does not have this effect: when 
-  set, it stops a request part-way. 
+  set, it stops a request part-way once that many operations have failed at run time. 
 * An anonymous Bulk request with no allowed operation is refused as a whole with status 401.
 * If OPA can't be reached, or answers with an error status or an empty result, for any of the operations, the Bulk request returns status 500 and 
   no operation is run.

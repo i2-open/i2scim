@@ -23,6 +23,8 @@ import org.junit.jupiter.api.TestMethodOrder;
 
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -116,7 +118,7 @@ public abstract class AbstractBulkAccessTest extends AccessTestSupport {
 
     /** Asserts the bulkId and status of each entry, in order. Each expectation is "bulkId status". */
     static void assertEntries(JsonNode ops, String... expected) {
-        java.util.List<String> actual = new java.util.ArrayList<>();
+        List<String> actual = new ArrayList<>();
         for (JsonNode op : ops)
             actual.add(op.path("bulkId").asText() + " " + op.path("status").asText());
         assertThat(actual).as("entries, as bulkId and status, in the order sent").containsExactly(expected);
@@ -302,6 +304,26 @@ public abstract class AbstractBulkAccessTest extends AccessTestSupport {
     }
 
     @Test
+    public void ja_knownFailureLaterInTheRequestCountsFromTheStart() throws Exception {
+        String keptUrl = createUser("\"userName\":\"keptbylimit\"");
+        createUser("\"userName\":\"takenbylimit\"");
+
+        // The refused delete is known before anything runs, so the conflict is the second error and stops the request.
+        JsonNode ops = bulkWithLimit(emma(), 2, createUserOp("ka", "knownfirst", ""),
+                createUserOp("kb", "takenbylimit", ""), createUserOp("kc", "knownlast", ""),
+                changeOp("DELETE", keptUrl, null));
+
+        assertThat(ops.size()).as("the create, the conflict and the refused delete").isEqualTo(3);
+        assertThat(ops.get(0).path("status").asText()).as("first create status").isEqualTo("201");
+        assertThat(ops.get(1).path("bulkId").asText()).isEqualTo("kb");
+        assertThat(ops.get(1).path("status").asText()).as("conflict status").isEqualTo("409");
+        assertThat(ops.get(2).path("method").asText()).isEqualTo("DELETE");
+        assertThat(ops.get(2).path("status").asText()).as("delete status").isEqualTo("403");
+        assertThat(findUser("knownfirst").path("totalResults").asInt()).as("user is stored").isEqualTo(1);
+        assertThat(findUser("knownlast").path("totalResults").asInt()).as("not reached").isEqualTo(0);
+    }
+
+    @Test
     public void k_deniedOperationWithReference() throws Exception {
         String groupUrl = createGroup("Closed Group");
 
@@ -340,6 +362,24 @@ public abstract class AbstractBulkAccessTest extends AccessTestSupport {
         assertThat(ops.get(0).path("status").asText()).as("create status").isEqualTo("201");
         assertThat(ops.get(1).path("status").asText()).as("patch status").isEqualTo("400");
         assertThat(readAsRoot(groupUrl).path("members").size()).as("group members").isEqualTo(0);
+    }
+
+    @Test
+    public void ma_referenceToOperationThatCreatesNothing() throws Exception {
+        String deleteUrl = createUser("\"userName\":\"deletedbyreference\"");
+        String putUrl = createUser("\"userName\":\"putbyreference\",\"displayName\":\"Before Reference\"");
+        String delete = changeOp("DELETE", deleteUrl, null).replaceFirst("\\{", "{\"bulkId\":\"gone\",");
+
+        // A Bulk reference stands for a resource the request creates; a delete creates none.
+        JsonNode ops = bulk(edgar(), delete, changeOp("PUT", putUrl, "{\"schemas\":[\"" + USER_SCHEMA
+                + "\"],\"userName\":\"putbyreference\",\"displayName\":\"bulkId:gone\"}"));
+
+        assertThat(ops.size()).as("two entries").isEqualTo(2);
+        assertThat(ops.get(0).path("status").asText()).as("delete status").isEqualTo("204");
+        assertThat(ops.get(1).path("status").asText()).as("put status").isEqualTo("400");
+        assertThat(ops.get(1).path("response").path("scimType").asText()).as("error type").isEqualTo("invalidValue");
+        assertThat(ops.get(1).path("response").path("detail").asText()).as("error detail").contains("creates no resource");
+        assertThat(readAsRoot(putUrl).path("displayName").asText()).as("not changed").isEqualTo("Before Reference");
     }
 
     @Test
@@ -473,6 +513,15 @@ public abstract class AbstractBulkAccessTest extends AccessTestSupport {
     }
 
     @Test
+    public void wa_referenceToItself() throws Exception {
+        JsonNode ops = bulk(gina(), createGroupOp("self", "Loop Self", "bulkId:self"), createUserOp("besideself", "besideselfloop", ""));
+
+        assertEntries(ops, "self 409", "besideself 201");
+        assertThat(findGroup("Loop Self").path("totalResults").asInt()).as("group is not created").isEqualTo(0);
+        assertThat(findUser("besideselfloop").path("totalResults").asInt()).as("user is stored").isEqualTo(1);
+    }
+
+    @Test
     public void x_referenceLoopReachesTheLimitBeforeAnythingRuns() throws Exception {
         JsonNode ops = bulkWithLimit(gina(), 2, createUserOp("ahead", "aheadofloop", ""),
                 createGroupOp("la", "Limit Loop A", "bulkId:lb"), createGroupOp("lb", "Limit Loop B", "bulkId:la"));
@@ -548,23 +597,32 @@ public abstract class AbstractBulkAccessTest extends AccessTestSupport {
         String refusedDelete = changeOp("DELETE", keptUrl, null);
         createUser("\"userName\":\"takenundercap\"");
         try {
-            // The cap alone: it stops the request part-way, and does not keep the first operation from running.
+            // The cap alone: it counts failures at run time only, and stops the request part-way.
             cmgr.setBulkMaxErrors(2);
-            JsonNode ops = bulk(emma(), createUserOp("c1", "capfirst", ""), refusedDelete, refusedDelete,
+            JsonNode ops = bulk(emma(), createUserOp("c1", "capfirst", ""), refusedDelete,
+                    createUserOp("d1", "takenundercap", ""), createUserOp("d2", "takenundercap", ""),
                     createUserOp("c2", "caplast", ""));
-            assertThat(ops.size()).as("entries under a cap of two").isEqualTo(3);
+            assertThat(ops.size()).as("entries under a cap of two").isEqualTo(4);
             assertThat(ops.get(0).path("status").asText()).as("create status").isEqualTo("201");
-            assertThat(ops.get(1).path("status").asText()).as("first delete status").isEqualTo("403");
-            assertThat(ops.get(2).path("status").asText()).as("second delete status").isEqualTo("403");
+            assertThat(ops.get(1).path("status").asText()).as("delete status").isEqualTo("403");
+            assertThat(ops.get(2).path("status").asText()).as("first conflict status").isEqualTo("409");
+            assertThat(ops.get(3).path("status").asText()).as("second conflict status").isEqualTo("409");
             assertThat(findUser("capfirst").path("totalResults").asInt()).as("user is stored").isEqualTo(1);
             assertThat(findUser("caplast").path("totalResults").asInt()).as("not reached").isEqualTo(0);
 
-            // The cap is lower than the client's limit: the cap stops the request.
+            // A failure known before anything runs does not count toward the cap, so the cap never leaves nothing run.
             cmgr.setBulkMaxErrors(1);
-            ops = bulkWithLimit(emma(), 3, createUserOp("c3", "caplowerfirst", ""), refusedDelete,
-                    createUserOp("c4", "caplowerlast", ""));
+            ops = bulk(emma(), refusedDelete, createUserOp("c8", "capafterrefusal", ""));
+            assertThat(ops.size()).as("entries under a cap of one with one refusal").isEqualTo(2);
+            assertThat(ops.get(0).path("status").asText()).as("delete status").isEqualTo("403");
+            assertThat(ops.get(1).path("status").asText()).as("create status").isEqualTo("201");
+            assertThat(findUser("capafterrefusal").path("totalResults").asInt()).as("user is stored").isEqualTo(1);
+
+            // The cap is lower than the client's limit: the cap stops the request.
+            ops = bulkWithLimit(emma(), 3, createUserOp("c3", "caplowerfirst", ""),
+                    createUserOp("d3", "takenundercap", ""), createUserOp("c4", "caplowerlast", ""));
             assertThat(ops.size()).as("entries under a cap of one and a limit of three").isEqualTo(2);
-            assertThat(ops.get(1).path("status").asText()).as("delete status").isEqualTo("403");
+            assertThat(ops.get(1).path("status").asText()).as("conflict status").isEqualTo("409");
             assertThat(findUser("caplowerfirst").path("totalResults").asInt()).as("user is stored").isEqualTo(1);
             assertThat(findUser("caplowerlast").path("totalResults").asInt()).as("not reached").isEqualTo(0);
 

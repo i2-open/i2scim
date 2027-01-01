@@ -17,7 +17,7 @@ accepted
 
 - **Known failures.** An operation is a known failure when the caller's access
   rules refuse it, it is malformed, its Bulk reference names no operation of the
-  request, it is part of a reference loop, or its defining operation is itself a
+  request or names one that creates no resource (a PUT, PATCH or DELETE), it is part of a reference loop, or its defining operation is itself a
   known failure. A dependent operation counts as its own error.
 - **Nothing runs.** When the client sent `failOnErrors` and the known failures
   reach it, no operation runs, including those ahead of the failed ones. The
@@ -44,9 +44,11 @@ accepted
   the same request with a path such as `/Groups/bulkId:g1`. The RFC neither
   requires nor forbids this; it is an i2scim extension.
 - **Server cap.** `scim.bulk.max.errors` stops a request part-way once that many
-  errors have occurred. It defaults to `0` (off). When it is on, the lower of
-  the cap and the client's `failOnErrors` stops the request. The cap never
-  causes "nothing runs".
+  runtime failures have occurred. Known failures do not count toward it, so the
+  cap never causes "nothing runs". It defaults to `0` (off). The client's
+  `failOnErrors` counts known failures from the start and runtime failures as
+  they occur; when both limits are set, whichever is reached first stops the
+  request.
 
 ## Considered Options
 
@@ -79,7 +81,4 @@ so a client that relies on order for a reason the server cannot see (delete a
 user, then create one with the same `userName`) is not disturbed. Path
 references are not portable to other SCIM servers and the documentation says
 so. No attempt is made to resolve reference loops, which falls short of the
-RFC's "MUST try"; the documentation says so. The entry for #117 in
-`DECISIONS.md` and the Bulk text in `docs/README.md` and
-`docs/Configuration.md` describe the first implementation and are superseded by
-this record.
+RFC's "MUST try"; the documentation says so.
