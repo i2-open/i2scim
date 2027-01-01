@@ -809,6 +809,16 @@ public class RequestCtx {
         return this.id;
     }
 
+    /**
+     * Used by a Bulk request to point an operation whose path refers to a bulkId, as in /Groups/bulkId:g1, at the
+     * resource created under that bulkId.
+     * @param resourceId The identifier of the resource the path now addresses.
+     */
+    public void setPathId(String resourceId) {
+        this.id = resourceId;
+        this.path = "/" + this.endpoint + "/" + resourceId;
+    }
+
     public Filter getFilter() {
         return this.filter;
     }

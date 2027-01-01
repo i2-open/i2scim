@@ -61,11 +61,28 @@ Bulk
 * **Bulk with security enabled.** Each operation is authorized as if it were sent on its own, and a
   refused operation has its own 403 in the response. An anonymous request with no allowed operation
   is refused as a whole with 401.
-* **Error limit.** All operations are checked before the first one runs. If the refused ones reach
-  the limit (`failOnErrors` or `scim.bulk.max.errors`), nothing runs. Uniqueness conflicts count
-  toward the limit. Operations that were not run do not appear in the response.
-* **References.** `bulkId` references are resolved in attribute values. An operation
-  that refers to an undefined, failed or later operation returns 400 in its own entry.
+* **Order.** An operation that refers to a `bulkId` runs after the operation that defines it, even
+  when the client sent it first. A request with no forward reference runs exactly as sent. The
+  response lists the entries in the order the client sent them.
+* **Checked first.** All operations are checked before the first one runs. An operation fails the
+  check when it is malformed (400), refused by an access rule (403), refers to a `bulkId` that no
+  operation defines (400), is part of a loop of references or depends on one (409; loops are not
+  resolved), or depends on an operation that failed the check (400).
+* **Error limit.** If the request has `failOnErrors` and the operations that failed the check reach
+  it, nothing runs and only those operations are listed. Otherwise the good operations run.
+  Failures at run time, such as a uniqueness conflict, also count toward `failOnErrors`, and so
+  does an operation whose reference points at one (400). Operations that were not run do not appear
+  in the response. Without `failOnErrors` every operation is processed and reported.
+* **Server cap.** `scim.bulk.max.errors` now defaults to 0, which is off (it was 5). When set, it
+  stops a request part-way after that many errors. The lower of it and `failOnErrors` applies.
+* **References.** `bulkId` references are resolved in attribute values and in paths, for example
+  `PATCH /Groups/bulkId:g1` to change a group created in the same request (also `PUT` and
+  `DELETE`). References in paths are an i2scim extension and other SCIM servers may reject them.
+  Two operations that define the same `bulkId` refuse the whole request with 409.
+* **Rules that depend on a reference.** An access rule whose target filter reads an attribute
+  holding a reference, and any operation with a reference in its path, is checked again once the
+  resource exists. A refusal at that point is a 403 for that operation, and the operations already
+  run stay applied.
 
 Authentication
 

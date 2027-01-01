@@ -43,6 +43,7 @@ import org.slf4j.LoggerFactory;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.RecursiveAction;
 
 /**
@@ -105,6 +106,7 @@ public class Operation extends RecursiveAction {
     private boolean asyncRequest = false;
 
     // True once the request has been parsed and checked, see prepare().
+    private Set<String> pendingBulkReferences = Set.of();
     private boolean prepared = false;
 
     public static void initialize(ConfigMgr configMgr) {
@@ -524,6 +526,27 @@ public class Operation extends RecursiveAction {
     /**
      * Parses and checks the request again after its data was changed.
      */
+    /**
+     * Used by a Bulk request before the first check of an operation, to name the attributes of its data that hold a
+     * reference to a bulkId. Their values are not known until the reference is resolved.
+     * @param attributeNames The names, in lower case, of the top-level attributes holding a reference.
+     */
+    void setPendingBulkReferences(Set<String> attributeNames) {
+        this.pendingBulkReferences = attributeNames;
+    }
+
+    void clearPendingBulkReferences() {
+        this.pendingBulkReferences = Set.of();
+    }
+
+    /**
+     * @return The names, in lower case, of the attributes whose value awaits a bulkId that is yet to be resolved. Empty
+     * outside a Bulk request and once the references are resolved.
+     */
+    public Set<String> getPendingBulkReferences() {
+        return this.pendingBulkReferences;
+    }
+
     void prepareAgain() {
         this.prepared = false;
         prepare();

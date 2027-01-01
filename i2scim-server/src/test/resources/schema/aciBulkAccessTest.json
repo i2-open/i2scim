@@ -44,6 +44,45 @@
       "actors" : [
         "role=editor"
       ]
+    },
+    {
+      "path" : "/Groups",
+      "name" : "Groupers can add groups",
+      "targetAttrs" : "displayName, members",
+      "rights" : "add",
+      "actors" : [
+        "role=grouper"
+      ]
+    },
+    {
+      "path" : "/Groups",
+      "name" : "Groupers can change and remove groups named Open",
+      "targetFilter" : "displayName sw \"Open\"",
+      "targetAttrs" : "displayName, members",
+      "rights" : "modify, delete",
+      "actors" : [
+        "role=grouper"
+      ]
+    },
+    {
+      "path" : "/Groups",
+      "name" : "Matchers can add groups whose member is not the unresolved reference bulkId:mu",
+      "targetFilter" : "members.value ne \"bulkId:mu\"",
+      "targetAttrs" : "displayName, members",
+      "rights" : "add",
+      "actors" : [
+        "role=matcher"
+      ]
+    },
+    {
+      "path" : "/Groups",
+      "name" : "Narrow actors can add groups with one fixed member",
+      "targetFilter" : "members.value eq \"fixed-member\"",
+      "targetAttrs" : "displayName, members",
+      "rights" : "add",
+      "actors" : [
+        "role=narrow"
+      ]
     }
   ]
 }

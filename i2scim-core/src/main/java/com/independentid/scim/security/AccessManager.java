@@ -26,6 +26,7 @@ import com.independentid.scim.op.*;
 import com.independentid.scim.protocol.Filter;
 import com.independentid.scim.protocol.RequestCtx;
 import com.independentid.scim.protocol.ScimResponse;
+import com.independentid.scim.resource.ScimResource;
 import com.independentid.scim.schema.SchemaManager;
 import com.independentid.scim.serializer.JsonUtil;
 import io.quarkus.security.identity.SecurityIdentity;
@@ -350,6 +351,21 @@ public class AccessManager {
         if (denyWithoutAcis(op, set)) return;
         if (!set.checkPatchPreOp(op))
             markOpUnauthorized(op, "SCIM PATCH unauthorized due to aci targetFilter rule");
+    }
+
+    /**
+     * The second check of an operation of a Bulk request whose path refers to a bulkId (docs/adr/0002). Its first check
+     * ran before the resource existed, so the target filters of its rules are tested here against the resource that was
+     * created.
+     * @param op     The operation, its path now addressing the created resource.
+     * @param target The resource as created under the bulkId.
+     */
+    public static void checkResolvedTarget(Operation op, ScimResource target) {
+        AciSet set = op.getRequestCtx().getAcis();
+        if (set == null || target == null)
+            return; // no rules are in force, or there is no created resource to test
+        if (!set.isTargetFilterAllowed(target))
+            markOpUnauthorized(op, "SCIM operation not authorized for the resource created under its bulkId.");
     }
 
     public static List<Filter> getTargetFilterList(Operation op) {

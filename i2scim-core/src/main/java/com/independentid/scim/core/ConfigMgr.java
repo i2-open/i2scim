@@ -96,7 +96,7 @@ public class ConfigMgr {
     //public final static String PARAM_BULK_MAX_ERRS = "scim.bulk.max.errors";
     //public final static String DEFAULT_BULK_MAX_ERRS = "50";
 
-    @ConfigProperty(name = "scim.bulk.max.errors", defaultValue = "5")
+    @ConfigProperty(name = "scim.bulk.max.errors", defaultValue = "0")
     int bulkMaxErrors;
 
     @ConfigProperty(name = "scim.thread.count", defaultValue = "5")

@@ -284,8 +284,26 @@ public class AciSet {
                     res.removeValue(attr);
             }
 
-            return isTargetFilterAllowed(res);
+            // A target filter that reads an attribute holding a Bulk reference can't be decided until the reference
+            // is resolved (docs/adr/0002). The operation is checked again then.
+            return isTargetFilterAllowed(res) || isTargetFilterUndecided(op.getPendingBulkReferences());
         }
+        return false;
+    }
+
+    /**
+     * @param pending The names, in lower case, of the attributes whose value awaits a bulkId yet to be resolved.
+     * @return True when a rule of the set has a target filter that reads one of those attributes.
+     */
+    private boolean isTargetFilterUndecided(Set<String> pending) {
+        if (pending.isEmpty())
+            return false;
+        for (AccessControl aci : this.acis)
+            for (Attribute attr : Filter.filterAttributes(aci.getTargetFilter())) {
+                Attribute top = attr.getParent() == null ? attr : attr.getParent();
+                if (pending.contains(top.getName().toLowerCase()))
+                    return true;
+            }
         return false;
     }
 

@@ -145,9 +145,10 @@ request itself.
   and `delete`), not those of the Bulk request. `auth` and the remaining `http` values, including the headers, are those 
   of the Bulk request.
 * The answer applies to that operation only. An operation OPA does not allow has the status 403 (or 401 if the request 
-  is anonymous) in its own entry of the Bulk response, and the other operations are still processed. If the refused 
-  operations alone reach the error limit (`failOnErrors`, or the server's `scim.bulk.max.errors`), no operation is run 
-  and only the refused operations are reported. 
+  is anonymous) in its own entry of the Bulk response, and the other operations are still processed. If the request has 
+  `failOnErrors` and the operations known to fail before any runs, the refused ones included, reach it, no operation 
+  is run and only those operations are reported. The server's `scim.bulk.max.errors` does not have this effect: when 
+  set, it stops a request part-way. 
 * An anonymous Bulk request with no allowed operation is refused as a whole with status 401.
 * If OPA can't be reached, or answers with an error status or an empty result, for any of the operations, the Bulk request returns status 500 and 
   no operation is run.
