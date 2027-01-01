@@ -143,9 +143,7 @@ public class SignalsEventMapper {
             return false;
 
         ObjectNode object = (ObjectNode) value;
-        List<String> fields = new ArrayList<>();
-        object.fieldNames().forEachRemaining(fields::add);
-        for (String field : fields) {
+        for (String field : JsonUtil.fieldNames(object)) {
             JsonNode fieldValue = object.get(field);
             boolean fieldChanged;
             Schema schema = parent == null ? ctx.getSchemaMgr().getSchemaById(field) : null;
@@ -153,9 +151,7 @@ public class SignalsEventMapper {
                 // The attributes of an extension schema are held in an object of their own.
                 ObjectNode extension = (ObjectNode) fieldValue;
                 fieldChanged = false;
-                List<String> extFields = new ArrayList<>();
-                extension.fieldNames().forEachRemaining(extFields::add);
-                for (String extField : extFields)
+                for (String extField : JsonUtil.fieldNames(extension))
                     fieldChanged |= removeField(extension, extField, schema.getAttribute(extField), ctx);
                 if (fieldChanged && extension.isEmpty())
                     object.remove(field);
@@ -183,10 +179,7 @@ public class SignalsEventMapper {
     }
 
     private static boolean isNeverReturned(Attribute attr) {
-        for (Attribute a = attr; a != null; a = a.isChild() ? a.getParent() : null)
-            if (Attribute.RETURNED_never.equals(a.getReturned()))
-                return true;
-        return false;
+        return attr != null && attr.isSelfOrParent(a -> Attribute.RETURNED_never.equals(a.getReturned()));
     }
 
     public List<SecurityEventToken> MapOperationToSet(final Operation op) {

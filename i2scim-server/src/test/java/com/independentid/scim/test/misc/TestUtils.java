@@ -238,6 +238,20 @@ public class TestUtils {
         map.put("quarkus.mongodb.devservices.image-name", MONGO_TEST_IMAGE);
     }
 
+    /**
+     * @return The path of a new empty temporary file that is deleted when the JVM exits. For use in a test profile, where
+     * a checked exception cannot be thrown.
+     */
+    public static String tempFile(String prefix, String suffix) {
+        try {
+            File file = File.createTempFile(prefix, suffix);
+            file.deleteOnExit();
+            return file.toString();
+        } catch (IOException e) {
+            throw new RuntimeException(e);
+        }
+    }
+
     public static CloseableHttpResponse executeGet(URL baseUrl, String req) throws MalformedURLException {
         //if (req.startsWith("/"))
         req = mapPathToReqUrl(baseUrl, req);

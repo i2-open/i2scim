@@ -28,6 +28,7 @@ import com.independentid.scim.resource.ScimResource;
 import com.independentid.scim.schema.Attribute;
 import com.independentid.scim.schema.Schema;
 import com.independentid.scim.schema.SchemaManager;
+import com.independentid.scim.serializer.JsonUtil;
 import io.quarkus.security.identity.SecurityIdentity;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -390,8 +391,7 @@ public class AciSet {
                     if (pop.jsonValue == null)
                         continue;  // probably invalid, we will allow to fail later
                     // Fields are removed below, so iterate over a snapshot of the names.
-                    List<String> fields = new ArrayList<>();
-                    pop.jsonValue.fieldNames().forEachRemaining(fields::add);
+                    List<String> fields = JsonUtil.fieldNames(pop.jsonValue);
                     Iterator<String> fiter = fields.iterator();
                     boolean invalid = false;
                     while (fiter.hasNext()) {
@@ -403,9 +403,7 @@ public class AciSet {
                             JsonNode extNode = pop.jsonValue.get(field);
                             if (ext != null && extNode instanceof ObjectNode) {
                                 ObjectNode extValues = (ObjectNode) extNode;
-                                List<String> extFields = new ArrayList<>();
-                                extValues.fieldNames().forEachRemaining(extFields::add);
-                                for (String extField : extFields) {
+                                for (String extField : JsonUtil.fieldNames(extValues)) {
                                     Attribute extAttr = ext.getAttribute(extField);
                                     if (extAttr != null && isAttributeNotAllowed(extAttr))
                                         extValues.remove(extField);

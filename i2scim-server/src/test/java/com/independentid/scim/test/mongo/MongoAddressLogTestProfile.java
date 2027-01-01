@@ -22,8 +22,6 @@ import io.quarkus.test.junit.QuarkusTestProfile;
 import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.containers.wait.strategy.Wait;
 
-import java.io.File;
-import java.io.IOException;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -46,23 +44,13 @@ public class MongoAddressLogTestProfile implements QuarkusTestProfile {
         map.put("scim.event.enable", "true");
         map.put("scim.signals.enable", "true");
         map.put("scim.signals.test", "true");
-        map.put("scim.signals.ssf.configFile", tempFile("SsfConfig", ".json"));
+        map.put("scim.signals.ssf.configFile", TestUtils.tempFile("SsfConfig", ".json"));
         map.put("quarkus.mongodb.devservices.enabled", "false");
         map.put("quarkus.log.category.\"com.independentid\".level", "DEBUG");
         map.put("quarkus.log.file.enable", "true");
         map.put("quarkus.log.file.level", "DEBUG");
-        map.put("quarkus.log.file.path", tempFile("MongoAddress", ".log"));
+        map.put("quarkus.log.file.path", TestUtils.tempFile("MongoAddress", ".log"));
         return map;
-    }
-
-    private static String tempFile(String prefix, String suffix) {
-        try {
-            File file = File.createTempFile(prefix, suffix);
-            file.deleteOnExit();
-            return file.toString();
-        } catch (IOException e) {
-            throw new RuntimeException(e);
-        }
     }
 
     @Override

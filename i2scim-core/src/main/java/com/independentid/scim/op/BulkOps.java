@@ -29,6 +29,7 @@ import com.independentid.scim.protocol.BulkResponse;
 import com.independentid.scim.protocol.RequestCtx;
 import com.independentid.scim.protocol.ScimParams;
 import com.independentid.scim.schema.SchemaException;
+import com.independentid.scim.serializer.JsonUtil;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.slf4j.Logger;
@@ -453,9 +454,7 @@ public class BulkOps extends Operation implements IBulkIdResolver {
 		boolean replaced = false;
 		if (data instanceof ObjectNode) {
 			ObjectNode object = (ObjectNode) data;
-			List<String> names = new ArrayList<>();
-			object.fieldNames().forEachRemaining(names::add);
-			for (String name : names) {
+			for (String name : JsonUtil.fieldNames(object)) {
 				JsonNode value = object.get(name);
 				if (isBulkIdReference(value)) {
 					object.put(name, resolveBulkId(value.asText()));

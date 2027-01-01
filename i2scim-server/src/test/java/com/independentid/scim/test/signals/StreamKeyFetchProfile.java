@@ -16,6 +16,7 @@
 package com.independentid.scim.test.signals;
 
 import com.independentid.scim.test.events.SignalsEventTestProfile;
+import com.independentid.scim.test.misc.TestUtils;
 
 import java.io.IOException;
 import java.net.ServerSocket;
@@ -36,7 +37,7 @@ public class StreamKeyFetchProfile extends SignalsEventTestProfile {
         map.put("scim.signals.jwks.refresh.interval", "1000");
         map.put("scim.signals.rcv.retry.max", "30");
         map.put("quarkus.log.file.enable", "true");
-        map.put("quarkus.log.file.path", StreamNoKeyLogProfile.tempFile("StreamLog", ".log"));
+        map.put("quarkus.log.file.path", TestUtils.tempFile("StreamLog", ".log"));
         return map;
     }
 

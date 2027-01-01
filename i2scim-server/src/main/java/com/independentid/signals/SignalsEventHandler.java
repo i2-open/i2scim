@@ -243,13 +243,13 @@ public class SignalsEventHandler implements IEventHandler {
         if (poll != null && poll.enabled
                 && "NONE".equals(configProps.rcvIssJwksUrl) && "NONE".equals(configProps.rcvIssJwksJson)) {
             logger.warn("Signals poll stream (id={}, endpoint={}) has no issuer key configured: received events are not verified",
-                    poll.streamId == null ? "default" : poll.streamId, poll.endpointUrl);
+                    streamLabel(poll.streamId), poll.endpointUrl);
         }
         PushStream push = ssfClient.getPushStream();
         if (push != null && push.enabled
                 && "NONE".equals(configProps.pubPemPath) && "NONE".equals(configProps.pubPemValue)) {
             logger.warn("Signals push stream (id={}, endpoint={}) has no signing key configured: published events are unsigned",
-                    push.streamId == null ? "default" : push.streamId, push.endpointUrl);
+                    streamLabel(push.streamId), push.endpointUrl);
         }
     }
 
@@ -263,7 +263,7 @@ public class SignalsEventHandler implements IEventHandler {
                 || !"NONE".equals(configProps.rcvIssJwksUrl) || "NONE".equals(configProps.rcvIssJwksJson))
             return;
         logger.error("Signals poll stream (id={}, endpoint={}) not started, configuration error: no key for issuer {} could be read from scim.signals.rcv.iss.jwksJson",
-                poll.streamId == null ? "default" : poll.streamId, poll.endpointUrl, configProps.rcvIss);
+                streamLabel(poll.streamId), poll.endpointUrl, configProps.rcvIss);
         poll.state.transitionTo(StreamStatus.DISABLED, "issuer key value could not be read");
     }
 
@@ -356,7 +356,7 @@ public class SignalsEventHandler implements IEventHandler {
                     logger.info("JWKS refresh loaded poll issuer key (kid={})", configProps.rcvIss);
                 } else if (failedFetches.incrementAndGet() >= configProps.rcvRetryMax) {
                     logger.error("Signals poll stream (id={}, endpoint={}) disabled: issuer key not loaded after {} attempts",
-                            poll.streamId == null ? "default" : poll.streamId, poll.endpointUrl, failedFetches.get());
+                            streamLabel(poll.streamId), poll.endpointUrl, failedFetches.get());
                     poll.state.transitionTo(StreamStatus.DISABLED, "issuer key could not be loaded");
                 } else {
                     stillMissing = true;
@@ -414,7 +414,7 @@ public class SignalsEventHandler implements IEventHandler {
             if (push.client == null) push.setSslContext(null);
             push.statusResolver = new StatusEndpointResolver(push.client);
             push.issuerKeyReloader = configProps::getIssuerPrivateKey;
-            String key = "push:" + (push.streamId == null ? "default" : push.streamId);
+            String key = "push:" + streamLabel(push.streamId);
             Runnable idleVerifyRun = () -> runIdleVerify(push);
             push.state.addTransitionListener((oldS, newS) -> {
                 if (newS == StreamStatus.PAUSED) {
@@ -440,7 +440,7 @@ public class SignalsEventHandler implements IEventHandler {
         if (poll != null && poll.enabled) {
             if (poll.client == null) poll.setSslContext(null);
             poll.statusResolver = new StatusEndpointResolver(poll.client);
-            String key = "poll:" + (poll.streamId == null ? "default" : poll.streamId);
+            String key = "poll:" + streamLabel(poll.streamId);
             poll.state.addTransitionListener((oldS, newS) -> {
                 if (newS == StreamStatus.PAUSED) {
                     scheduler.schedulePausedRecheck(key, poll::pausedRecheck,
@@ -543,6 +543,11 @@ public class SignalsEventHandler implements IEventHandler {
             }
         }
         return false;
+    }
+
+    /** The name a stream is known by in logs and task keys: its id, or "default" when it has none. */
+    private static String streamLabel(String streamId) {
+        return streamId == null ? "default" : streamId;
     }
 
     private static boolean isConfigured(String value) {

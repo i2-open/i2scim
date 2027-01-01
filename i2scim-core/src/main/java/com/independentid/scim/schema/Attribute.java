@@ -145,6 +145,17 @@ public class Attribute implements ScimSerializer, Comparable<Attribute> {
         return (this.parent != null);
     }
 
+    /**
+     * @param test A condition on an attribute
+     * @return true when the condition holds for this attribute or for one of the attributes it is nested in.
+     */
+    public boolean isSelfOrParent(java.util.function.Predicate<Attribute> test) {
+        for (Attribute a = this; a != null; a = a.getParent())
+            if (test.test(a))
+                return true;
+        return false;
+    }
+
     public String getUniqueness() {
         return this.uniqueness;
     }

@@ -40,10 +40,8 @@ public class StartupDebugTestProfile implements QuarkusTestProfile {
         map.put("quarkus.log.file.level", "DEBUG");
         try {
             Path root = Files.createTempDirectory("StartupDebug");
-            Path log = Files.createTempFile("StartupDebug", ".log");
-            log.toFile().deleteOnExit();
             map.put("scim.root.dir", root.toString());
-            map.put("quarkus.log.file.path", log.toString());
+            map.put("quarkus.log.file.path", TestUtils.tempFile("StartupDebug", ".log"));
         } catch (IOException e) {
             throw new RuntimeException(e);
         }

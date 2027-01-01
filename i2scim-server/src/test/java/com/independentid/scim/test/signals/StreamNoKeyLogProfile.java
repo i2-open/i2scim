@@ -16,10 +16,9 @@
 package com.independentid.scim.test.signals;
 
 import com.independentid.scim.backend.memory.MemoryProvider;
+import com.independentid.scim.test.misc.TestUtils;
 import io.quarkus.test.junit.QuarkusTestProfile;
 
-import java.io.File;
-import java.io.IOException;
 import java.util.HashMap;
 import java.util.Map;
 
@@ -38,20 +37,10 @@ public class StreamNoKeyLogProfile implements QuarkusTestProfile {
         map.put("scim.event.enable", "true");
         map.put("scim.signals.enable", "true");
         map.put("scim.signals.test", "true");
-        map.put("scim.signals.ssf.configFile", tempFile("SsfConfig", ".json"));
+        map.put("scim.signals.ssf.configFile", TestUtils.tempFile("SsfConfig", ".json"));
         map.put("quarkus.log.file.enable", "true");
-        map.put("quarkus.log.file.path", tempFile("StreamLog", ".log"));
+        map.put("quarkus.log.file.path", TestUtils.tempFile("StreamLog", ".log"));
         return map;
-    }
-
-    static String tempFile(String prefix, String suffix) {
-        try {
-            File file = File.createTempFile(prefix, suffix);
-            file.deleteOnExit();
-            return file.toString();
-        } catch (IOException e) {
-            throw new RuntimeException(e);
-        }
     }
 
     @Override

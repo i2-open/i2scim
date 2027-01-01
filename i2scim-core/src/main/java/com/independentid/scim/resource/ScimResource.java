@@ -898,9 +898,8 @@ public class ScimResource implements IResourceModifier, IBulkIdTarget {
 
             // A path may not name a read-only attribute.
             Attribute named = jpath.getNamedAttribute();
-            for (Attribute a = named; a != null; a = a.isChild() ? a.getParent() : null)
-                if (Attribute.MUTABILITY_readOnly.equals(a.getMutability()))
-                    throw new ScimException("Attribute is read-only: " + op.path, ScimResponse.ERR_TYPE_MUTABILITY);
+            if (named != null && named.isSelfOrParent(a -> Attribute.MUTABILITY_readOnly.equals(a.getMutability())))
+                throw new ScimException("Attribute is read-only: " + op.path, ScimResponse.ERR_TYPE_MUTABILITY);
 
             // Is this a multi-value patch?
             if (jpath.isMultiValue()) {

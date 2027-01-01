@@ -16,6 +16,7 @@
 package com.independentid.scim.test.signals;
 
 import com.independentid.scim.test.events.SignalsEventTestProfile;
+import com.independentid.scim.test.misc.TestUtils;
 
 import java.util.HashMap;
 import java.util.Map;
@@ -31,7 +32,7 @@ public class StreamKeyValueProfile extends SignalsEventTestProfile {
         Map<String, String> map = new HashMap<>(super.getConfigOverrides());
         map.put("scim.signals.rcv.iss.jwksJson", "{not a key set");
         map.put("quarkus.log.file.enable", "true");
-        map.put("quarkus.log.file.path", StreamNoKeyLogProfile.tempFile("StreamLog", ".log"));
+        map.put("quarkus.log.file.path", TestUtils.tempFile("StreamLog", ".log"));
         return map;
     }
 
