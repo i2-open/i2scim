@@ -110,7 +110,7 @@ public class SignalsEventMapper {
                 Attribute target = null;
                 if (patchOp.path != null && !patchOp.path.isEmpty()) {
                     JsonPath path = new JsonPath(patchOp, op.getRequestCtx());
-                    target = path.hasVpathSubAttr() ? path.getSubAttribute() : path.getTargetAttribute();
+                    target = path.getNamedAttribute();
                     if (isNeverReturned(target))
                         continue;
                 }

@@ -269,7 +269,7 @@ public class SignalsEventHandler implements IEventHandler {
 
     private PendingPushStore createPendingPushStore() {
         if (MONGO_PROVIDER_FQCN.equals(providerClassName)) {
-            logger.info("Creating MongoPendingPushStore (uri={}, db={})", ConfigMgr.withoutLogin(mongoUri), mongoDbName);
+            logger.info("Creating MongoPendingPushStore (uri={}, db={})", ConfigMgr.redactMongoCredentials(mongoUri), mongoDbName);
             this.signalsMongoClient = MongoClients.create(mongoUri);
             MongoPendingPushStore store = new MongoPendingPushStore(signalsMongoClient, mongoDbName);
             store.init();

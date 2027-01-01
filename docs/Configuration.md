@@ -56,7 +56,7 @@ As currently implemented, I2 SCIM supports the MongoDB as its persistence databa
 
 **scim.security.enable** - This parameter be used to disable authentication and authorization in the server. This is most often used for protocol testing and in certain deployment configurations where security is applied by another component. (DEFAULT: true)
 
-**scim.security.authen.jwt** - This parameter is used to turn on support for JWT Bearer tokens. See spring.security.oauth2.jwt
+**scim.security.authen.jwt** - This parameter is used to turn on support for JWT Bearer tokens. When `false`, a request that presents a bearer token is refused with `401`. See spring.security.oauth2.jwt
 
 **smallrye.jwt.always-check-authorization** - Set to true when JWT enabled.
 
@@ -83,6 +83,16 @@ These properties allow the SSF client to trust custom CA roots (e.g., for self-s
 
 ### SCIM Signals
 **scim.signals.rcv.retry.max** - The maximum number of times to retry a polling connection on error (DEFAULT: 10). It also limits how many times the server tries to load the receive stream's key from `scim.signals.rcv.iss.jwksUrl` before the receive stream is disabled.
+
+**scim.signals.rcv.iss** - The issuer expected in received events (DEFAULT: `DEFAULT`, not checked). When set, a received event with another issuer is logged, acknowledged and not applied.
+
+**scim.signals.rcv.aud** - The audience expected in received events; may be a comma separated list (DEFAULT: `DEFAULT`, not checked). When set, a received event that names none of these audiences is logged, acknowledged and not applied.
+
+**scim.signals.rcv.iss.jwksUrl** - The URL from which the issuer's JWKS public key is loaded to validate signed received events (DEFAULT: NONE). When set, polling waits until the key is loaded.
+
+**scim.signals.rcv.iss.jwksJson** - The issuer's public key in JWKS JSON form; use either this or `jwksUrl` (DEFAULT: NONE). A value that can't be used is a configuration error and the receive stream does not start.
+
+**scim.signals.jwks.refresh.interval** - The interval in milliseconds between attempts to load or refresh a JWKS key (DEFAULT: 60000).
 
 **scim.signals.rcv.retry.interval** - The initial retry interval in milliseconds (DEFAULT: 2000).
 

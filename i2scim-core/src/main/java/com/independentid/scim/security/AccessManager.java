@@ -25,7 +25,6 @@ import com.independentid.scim.core.err.UnauthorizedException;
 import com.independentid.scim.op.*;
 import com.independentid.scim.protocol.Filter;
 import com.independentid.scim.protocol.RequestCtx;
-import com.independentid.scim.protocol.ScimParams;
 import com.independentid.scim.protocol.ScimResponse;
 import com.independentid.scim.schema.SchemaManager;
 import com.independentid.scim.serializer.JsonUtil;
@@ -179,9 +178,17 @@ public class AccessManager {
      * @return An {@link AciSet} containing applicable acis in order of resource, container, global acis.
      */
     public AciSet getAcisByPath(RequestCtx ctx) {
+        AciSet resp = getAcisByPath(ctx, ctx.getRight());
+        // Sorting compares values, so a sorted request also carries the actor's search rules.
+        if (ctx.getSortBy() != null && !AccessControl.Rights.search.equals(ctx.getRight()))
+            resp.setSortAcis(getAcisByPath(ctx, AccessControl.Rights.search));
+        return resp;
+    }
+
+    private AciSet getAcisByPath(RequestCtx ctx, AccessControl.Rights right) {
         //Create a new AciSet
         String path = ctx.getPath();
-        AciSet resp = new AciSet(path, ctx.getRight());
+        AciSet resp = new AciSet(path, right);
 
         // Look for resource level ACIs
         if (ctx.getPathId() != null && childAcis.containsKey(path)) {
@@ -257,7 +264,7 @@ public class AccessManager {
         if (set == null)
             return false; // path is not permitted
         ctx.setAciSet(set);
-        if (ScimParams.PATH_BULK.equals("/" + ctx.getResourceContainer()))
+        if (ctx.isBulkRequest())
             ctx.setBulkAccess(identity, (opCtx, index) -> getAcisByPath(opCtx));
 
         return true;

@@ -261,7 +261,7 @@ public class ConfigMgr {
                     Optional<String> val = sysconf.getOptionalValue(prop, String.class);
                     String pval = "<optional>";
                     if (val.isPresent())
-                        pval = withoutLogin(val.get());
+                        pval = redactMongoCredentials(val.get());
                     int len = prop.length();
                     if (len >= 50) {
                         int trim = len - 50;
@@ -296,7 +296,7 @@ public class ConfigMgr {
      * @return The value for use in the log: a Mongo address keeps its servers and options but not its user name and
      * password.
      */
-    public static String withoutLogin(String value) {
+    public static String redactMongoCredentials(String value) {
         return value.replaceAll("(mongodb(?:\\+srv)?://).*@", "$1");
     }
 

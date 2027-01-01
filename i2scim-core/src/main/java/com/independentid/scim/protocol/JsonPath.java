@@ -160,6 +160,14 @@ public class JsonPath {
 	public Attribute getSubAttribute() {
 		return targAttr.getSubAttribute(this.vpSubAttr);
 	}
+
+	/**
+	 * @return The attribute the path names: the sub-attribute after a value filter when there is one, otherwise the
+	 * target attribute.
+	 */
+	public Attribute getNamedAttribute() {
+		return hasVpathSubAttr() ? getSubAttribute() : getTargetAttribute();
+	}
 	
 	public String toString() {
 		StringBuilder buf = new StringBuilder();

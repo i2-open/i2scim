@@ -87,8 +87,8 @@ was made to develop a Security Event Router called goSignals (soon to be release
 | scim.signals.rcv.enable                      | Enable incoming events                                                                                                    | true                 |
 | scim.signals.pub.iss                         | The issuer value to be used for transmitted SETs (may need to correspond to token signing key)                            | DEFAULT              |
 | scim.signals.pub.aud                         | Value to use for audience (may be a comma separated list)                                                                 | example.com          |
-| scim.signals.rcv.iss                         | The issuer value expected for received SETs                                                                               | DEFAULT              |
-| scim.signals.rcv.aud                         | The audience value expected for received SETs                                                                             | DEFAULT              |
+| scim.signals.rcv.iss                         | The issuer value expected for received SETs. When set, a SET with another issuer is not applied                       | DEFAULT              |
+| scim.signals.rcv.aud                         | The audience value expected for received SETs. When set, a SET naming no such audience is not applied                  | DEFAULT              |
 | <BR>**SSF Automatic**                        |
 | scim.signals.ssf.configFile                  | File where dynamic configuration is stored to support restarts                                                            | /scim/ssfConfig.json |
 | scim.signals.ssf.serverUrl                   | The URL of an Shared Signals Framework Server.<BR>Note: for push, the SSF server must be able to configure PUSH Receivers | NONE                 |

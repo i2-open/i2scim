@@ -897,7 +897,7 @@ public class ScimResource implements IResourceModifier, IBulkIdTarget {
             JsonPath jpath = new JsonPath(this, op, ctx);
 
             // A path may not name a read-only attribute.
-            Attribute named = jpath.hasVpathSubAttr() ? jpath.getSubAttribute() : jpath.getTargetAttribute();
+            Attribute named = jpath.getNamedAttribute();
             for (Attribute a = named; a != null; a = a.isChild() ? a.getParent() : null)
                 if (Attribute.MUTABILITY_readOnly.equals(a.getMutability()))
                     throw new ScimException("Attribute is read-only: " + op.path, ScimResponse.ERR_TYPE_MUTABILITY);

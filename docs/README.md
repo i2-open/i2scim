@@ -48,7 +48,9 @@ Access rules
   names one returns 400 with `scimType` `mutability`.
   `groups` always reflects membership of the Group resources on the server, on both backends. A
   `groups` value supplied when a user is created is no longer kept.
-* **Sorting.** A filtered search with a `sortBy` attribute the actor may not read is refused.
+* **Sorting.** A request with a `sortBy` attribute the actor has no `search` right on is refused,
+  with or without a filter. An attribute the actor may search but not read, such as `password`,
+  may be sorted on.
 * **Status codes.** A request refused by an access rule returns 403 when the client is
   authenticated and 401 when it is anonymous.
 * **Listing.** On the memory backend, an actor limited to certain attributes can list resources
@@ -62,7 +64,7 @@ Bulk
 * **Error limit.** All operations are checked before the first one runs. If the refused ones reach
   the limit (`failOnErrors` or `scim.bulk.max.errors`), nothing runs. Uniqueness conflicts count
   toward the limit. Operations that were not run do not appear in the response.
-* **References.** `bulkId` references are resolved in paths and in attribute values. An operation
+* **References.** `bulkId` references are resolved in attribute values. An operation
   that refers to an undefined, failed or later operation returns 400 in its own entry.
 
 Authentication
@@ -171,8 +173,8 @@ A security and hardening release. There is no `0.10.5`: that tag was already tak
 * **In-memory backend only:** timestamps are now always written in UTC. If the server ran on a
   JVM not set to UTC, `meta` dates stored by earlier versions will read back shifted by that
   offset ([#110](https://github.com/i2-open/i2scim/issues/110)).
-* **With security enabled, bulk requests don't work yet:** each operation in a bulk request is
-  refused with `403` until bulk authorization lands
+* **With security enabled, bulk requests did not work in this release:** each operation in a bulk
+  request was refused with `403`. Release 0.11.0 authorizes each operation on its own
   ([#117](https://github.com/i2-open/i2scim/issues/117)).
 * **Fewer server errors:** bad requests (malformed JSON, filters or paging values, invalid PATCH
   paths, bad base64) now get a SCIM `400` error instead of a `500`, and a bad operation in a

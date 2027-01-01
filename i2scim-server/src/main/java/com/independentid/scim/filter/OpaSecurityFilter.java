@@ -159,7 +159,7 @@ public class OpaSecurityFilter implements Filter {
             }
 
             if (HttpMethod.POST.equals(((HttpServletRequest) request).getMethod())
-                    && ScimParams.PATH_BULK.equals("/" + ctx.getResourceContainer())) {
+                    && ctx.isBulkRequest()) {
                 filterBulkRequest(ctx, (HttpServletRequest) request, (HttpServletResponse) response, chain);
                 return;
             }

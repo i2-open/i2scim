@@ -50,6 +50,9 @@ public class AciSet {
 
     private final AccessControl.Rights right;
 
+    /* The actor's search rules, when the request is sorted and this set is for another right. */
+    private AciSet sortAcis = null;
+
     public final HashSet<Attribute> opAttrsAllowed = new HashSet<>();
     public final HashSet<Attribute> opAttrsExcluded = new HashSet<>();
     public final HashSet<Attribute> retAttrsAllowed = new HashSet<>();
@@ -65,6 +68,14 @@ public class AciSet {
 
     public AccessControl.Rights getRight() {
         return this.right;
+    }
+
+    /**
+     * @param searchAcis The rules that grant the actor the search right on the request's path. An attribute may be sorted
+     *                   on when these rules allow it, whether or not the actor may read it.
+     */
+    public void setSortAcis(AciSet searchAcis) {
+        this.sortAcis = searchAcis;
     }
 
     /**
@@ -321,12 +332,14 @@ public class AciSet {
                         && !isAttrSetAllowed(filterAttrs))
                     return false;
             }
-            // Attributes a search is sorted on are checked as the filter attributes are.
+            // Attributes a request is sorted on are checked for the search right, as filter attributes are. A list with
+            // no filter runs under the read right, so its sort attributes are checked against the actor's search rules.
             String sortBy = ctx.getSortBy();
-            if (sortBy != null && right.equals(AccessControl.Rights.search)) {
+            if (sortBy != null) {
+                AciSet comparable = right.equals(AccessControl.Rights.search) ? this : sortAcis;
                 for (String name : sortBy.split(",")) {
                     Attribute attr = ctx.getSchemaMgr().findAttribute(name, ctx);
-                    if (attr != null && isAttributeNotAllowed(attr))
+                    if (attr != null && (comparable == null || comparable.isAttributeNotAllowed(attr)))
                         return false;
                 }
             }
@@ -423,7 +436,7 @@ public class AciSet {
                     Attribute attr;
                     try {
                         JsonPath jpath = new JsonPath(pop, ctx);
-                        attr = jpath.hasVpathSubAttr() ? jpath.getSubAttribute() : jpath.getTargetAttribute();
+                        attr = jpath.getNamedAttribute();
                     } catch (ScimException e) {
                         continue;
                     }

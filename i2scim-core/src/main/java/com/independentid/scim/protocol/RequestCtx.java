@@ -700,6 +700,13 @@ public class RequestCtx {
     }
 
     /**
+     * @return true when the request is addressed to the Bulk endpoint.
+     */
+    public boolean isBulkRequest() {
+        return ScimParams.PATH_BULK.equals("/" + getResourceContainer());
+    }
+
+    /**
      * @param endpoint the endpoint/resource type minus the initial slash. Use "/" to indicate root level.
      */
     public void setResourceContainer(String endpoint) {

@@ -59,4 +59,17 @@ public abstract class AbstractSortAttributeRuleTest extends AccessTestSupport {
         assertThat(res.status).as("alice searches sorted by userName").isEqualTo(HttpStatus.SC_OK);
         assertThat(res.body.path("totalResults").asInt()).as("matches").isEqualTo(1);
     }
+
+    @Test
+    public void d_listSortedOnAttributeOutsideTheRuleIsRefused() throws Exception {
+        // No filter: the request runs under the read right, and the sort attribute is still checked for search.
+        Result res = get(url("/Users?sortBy=title"), basic("alice", ALICE_PWD));
+        assertThat(res.status).as("alice lists sorted by title").isEqualTo(HttpStatus.SC_FORBIDDEN);
+    }
+
+    @Test
+    public void e_listSortedOnAllowedAttributeSucceeds() throws Exception {
+        Result res = get(url("/Users?sortBy=userName"), basic("alice", ALICE_PWD));
+        assertThat(res.status).as("alice lists sorted by userName").isEqualTo(HttpStatus.SC_OK);
+    }
 }
