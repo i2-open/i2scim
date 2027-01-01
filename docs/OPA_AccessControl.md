@@ -150,6 +150,12 @@ request itself.
   is run and only those operations are reported. The server's `scim.bulk.max.errors` does not have this effect: when 
   set, it stops a request part-way once that many operations have failed at run time. 
 * An anonymous Bulk request with no allowed operation is refused as a whole with status 401.
+* An operation may refer to a resource created in the same request with a `bulkId` reference, in its data or in its 
+  path (for example `PATCH /Groups/bulkId:g1`). OPA is asked once, before anything runs, with the operation as the 
+  client sent it, so for a path reference `http.uri`, `path` and `id` hold the reference (`bulkId:g1`) and not the 
+  `id` of the created resource. OPA is not called again once the reference is resolved. The `aci` rules returned with 
+  the first answer are applied again at that point, so a `targetFilter` in them is checked against the created 
+  resource; a refusal then is a 403 at run time and earlier operations stay applied.
 * If OPA can't be reached, or answers with an error status or an empty result, for any of the operations, the Bulk request returns status 500 and 
   no operation is run.
 * OPA is not called for an operation that is malformed, which has its own error in the response, nor for a Bulk request 
