@@ -25,3 +25,16 @@ The `sub_id` format used for RISC events, chosen per deployment: `scim` (default
 
 ### `active` transition
 A change to — or the initial value of — a User's `active` attribute that yields a RISC Account Enabled or Account Disabled event. An absent `active` is treated as `true` (Enabled). CREATE always emits, reflecting the resulting `active` value. PATCH emits whenever an `add`/`replace` touches `active` (taking the new value directly) or `remove`s it (Enabled). PUT emits only on a change, detected by diffing pre-image against post-image.
+
+### Bulk reference
+A value of the form `bulkId:<name>` in one operation of a Bulk request that stands for the `id` of the resource another operation of the same request creates. The operation that carries the reference is the *dependent operation*; the one named is its *defining operation*. _Avoid_: temporary variable, temp id.
+
+### known failure (Bulk)
+A failure of a Bulk operation that can be determined before any operation of the request runs: the caller's access rules refuse it, it is malformed, its Bulk reference names no operation of the request, it is part of a reference loop, or its defining operation is itself a known failure. Contrast with a *runtime failure*, which is found only by running the operation (for example a uniqueness conflict).
+
+### check-first (Bulk)
+The rule that every operation of a Bulk request is examined for known failures before the first one runs, and that when the known failures reach the error limit no operation runs.
+
+### reference loop (Bulk)
+Two or more operations of a Bulk request whose Bulk references lead back to the first, so that none can be created before the others. A reference loop is a known failure of every operation in it.
+_Avoid_: circular cross-reference, cycle.
